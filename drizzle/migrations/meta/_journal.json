@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1791430587382,
+      "tag": "0000_migration",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793546958096,
+      "tag": "0001_stage4_interviews_hunter_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793701695752,
+      "tag": "0002_stage5_career_strategies",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1793990492590,
+      "tag": "0003_stage6_admin_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796138929219,
+      "tag": "0004_restrict_interview_ai_access_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796218292754,
+      "tag": "0005_stage7_security_payments_privacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796487745451,
+      "tag": "0006_stage8_matchmaking2_job_intelligence",
+      "breakpoints": true
+    }
+  ]
+}
