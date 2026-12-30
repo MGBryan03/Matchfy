@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -7,6 +8,7 @@
 >
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
+
 <!-- LOVABLE:END -->
 
 - Stage 4 shares job matching and filter predicates through `src/lib/stage4.ts`; keep matching parity with database alert functions so displayed percentages and notifications agree.
@@ -18,3 +20,7 @@
 - Application statuses retain legacy values for compatibility; the shared Stage 5 mapper exposes eight board columns, and response metrics use explicit response dates rather than inferred replies.
 - New Stage 5 AI calls use the Gateway SDK Responses surface; salary outputs are model-based BRL/month estimates with disclosed limitations, never verified market statistics.
 - Stage 7 enforces subscription and quota authorization server-side via `effective_user_plan` and `consume_feature_quota` (read-only client RLS on `subscriptions`, `usage_limits`, `usage_history`), blocks SSRF/invalid PDFs in `src/lib/security.ts`, authenticates `/api/public/cron/sync-jobs` with `CRON_SYNC_SECRET` + `acquire_job_sync_lease`, and keeps Stripe checkout disabled without simulation until Stripe credentials are configured.
+- Public portal `/vagas` serves only real active jobs via `src/lib/public-jobs.functions.ts` + `src/lib/public-portal.ts` (demo/seed, expired, paused and high scam-risk excluded; JSON-LD/sitemap only from real fields). Private routes stay out of robots/sitemap and out of the PWA cache (`public/sw.js` mirrors `src/lib/pwa.ts`: static public assets only, never private HTML/API/auth/cookies).
+- Recruiter portal `/empresas` is local-first and NOT activated (`RECRUIT_BACKEND_ACTIVATED=false`); `drizzle/migrations/0007_matchfy_recruit.sql` is additive, unapplied and intentionally outside the drizzle journal until RLS is homologated per role.
+- Stripe checkout stays disabled until secret + webhook secret + the plan/cycle Price ID env are all set (no price in code); webhook idempotency/reprocessing and subscription dates live in `src/lib/billing-webhook.ts` (failed persistence returns 500 so Stripe retries).
+- Job reports: authenticated users write `feedback` type `job_report` for admin moderation; visitors keep an explicit local queue — never claim a report was sent when it was not. Notifications/gamification/referral are in-app/local with no email/push provider and no active reward campaign.

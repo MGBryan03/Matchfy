@@ -98,21 +98,27 @@ A identidade visual deve utilizar exclusivamente como base:
 ## Paleta
 
 ### Vermelho principal
+
 `#E50914`
 
 ### Vermelho escuro
+
 `#B20710`
 
 ### Preto fosco
+
 `#111111`
 
 ### Preto secundário
+
 `#181818`
 
 ### Branco
+
 `#FFFFFF`
 
 ### Cinza neutro
+
 Use tons de cinza somente como cores auxiliares para textos secundários, bordas e backgrounds discretos.
 
 Não utilizar azul como cor principal.
@@ -206,12 +212,15 @@ CTAs:
 Mostrar 3 etapas:
 
 ### 01 — Crie seu perfil
+
 Cadastre experiências, competências, formação e objetivos profissionais.
 
 ### 02 — Encontre seu Match
+
 Compare automaticamente seu perfil com os requisitos das vagas.
 
 ### 03 — Otimize seu currículo
+
 Gere uma versão personalizada e preparada para sistemas ATS.
 
 ## Seção de benefícios
@@ -371,21 +380,25 @@ Mostrar uma saudação:
 Mostrar cards:
 
 ### Compatibilidade média
+
 Exemplo:
 
 **82%**
 
 ### Vagas compatíveis
+
 Exemplo:
 
 **24**
 
 ### Currículos ATS
+
 Exemplo:
 
 **8**
 
 ### Candidaturas
+
 Exemplo:
 
 **12**
@@ -477,19 +490,22 @@ Exemplo:
 Mostrar breakdown:
 
 ### Você atende
+
 ✓ JavaScript  
 ✓ React  
 ✓ TypeScript  
 ✓ Git  
-✓ 4 anos de experiência  
+✓ 4 anos de experiência
 
 ### Você não atende
+
 ⚠ AWS  
-⚠ Inglês avançado  
+⚠ Inglês avançado
 
 ### Diferenciais
-+ Experiência em liderança  
-+ Certificação relevante  
+
+- Experiência em liderança
+- Certificação relevante
 
 CTA:
 
@@ -688,9 +704,11 @@ Criar um editor dividido em duas áreas.
 Desktop:
 
 ### Esquerda
+
 Editor/formulário.
 
 ### Direita
+
 Preview do currículo em tempo real.
 
 Permitir editar:
@@ -727,18 +745,23 @@ Exemplo:
 Mostrar categorias:
 
 ### Palavras-chave
+
 92%
 
 ### Experiência
+
 90%
 
 ### Competências
+
 87%
 
 ### Estrutura
+
 95%
 
 ### Relevância
+
 84%
 
 Mostrar recomendações:
@@ -819,10 +842,15 @@ Criar uma área para acompanhar candidaturas.
 Kanban:
 
 ### Interesse
+
 ### Candidatado
+
 ### Entrevista
+
 ### Processo seletivo
+
 ### Oferta
+
 ### Recusado
 
 Cada candidatura deve mostrar:
@@ -1364,7 +1392,7 @@ Depois que o perfil estiver completo:
 
 O fluxo mais importante do aplicativo deve ser extremamente bem executado:
 
-```text
+````text
 CRIAR PERFIL
       ↓
 CADASTRAR CURRÍCULO
@@ -1534,4 +1562,44 @@ git clone <this-repository-url>
 cd <repository-name>
 npm i
 npm run dev
+````
+
+---
+
+## Desenvolvimento atual (Matchfy)
+
+> O texto acima é a especificação original do produto. Esta seção descreve o
+> estado implementado e como rodar/verificar localmente.
+
+### Rodar e verificar
+
+```sh
+bun install --frozen-lockfile
+bun run dev
+bun run test        # vitest
+bun run typecheck   # tsc --noEmit
+bun run build
 ```
+
+Variáveis de ambiente: copie `.env.example` (só nomes, sem valores) e
+preencha no seu ambiente. Nunca commite `.env`.
+
+### Superfícies
+
+- `/` landing, `/vagas` portal público de vagas reais (SEO/sitemap/robots),
+  `/vagas/$slug` detalhe com calculadora de deslocamento e denúncia antifraude.
+- Área autenticada: dashboard, vagas/match, currículo ATS, candidaturas,
+  alertas, Copilot, `/notificacoes` (central + preferências + progresso) e
+  `/empresas` (portal do recrutador **local-first, backend não ativado**).
+- `GET /api/health` — health check mínimo, sem segredos.
+- PWA instalável; service worker cacheia só assets estáticos públicos.
+
+### O que está desligado de propósito
+
+- **Checkout Stripe**: desativado até existirem chave, segredo do webhook e
+  IDs de preço (`STRIPE_PRICE_*`). Nenhum preço vive no código.
+- **Backend de empresas**: migration `drizzle/migrations/0007_matchfy_recruit.sql`
+  pronta, não aplicada; `/empresas` salva só no navegador e avisa isso.
+- **E-mail/push e recompensa de indicação**: sem provedor/campanha ativa.
+
+Plano completo de produção e vendas: [`docs/PLANO-PRODUCAO-VENDAS.md`](docs/PLANO-PRODUCAO-VENDAS.md).

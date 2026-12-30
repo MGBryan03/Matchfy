@@ -47,6 +47,7 @@ interface AppContextValue {
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<AuthResult>;
+  updatePassword: (password: string) => Promise<AuthResult>;
   resetAccountData: () => Promise<void>;
   updateProfile: (updater: (profile: Profile) => Profile) => void;
   saveResume: (resume: Resume) => void;
@@ -130,9 +131,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const stored = profileRes.data?.data as unknown as Partial<Profile> | undefined;
     setState({
       account,
-      profile: stored
-        ? { ...profileForAccount(account), ...stored }
-        : profileForAccount(account),
+      profile: stored ? { ...profileForAccount(account), ...stored } : profileForAccount(account),
       resumes: (resumesRes.data ?? []).map((r) => r.data as unknown as Resume),
       applications: (appsRes.data ?? []).map((r) => r.data as unknown as Application),
       savedJobs: (savedRes.data ?? []).map((r) => r.job_id),
@@ -186,12 +185,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   }, []);
 
-  const signIn = useCallback<AppContextValue["signIn"]>(async (email, password) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { ok: false, error: mapAuthError(error.message) };
-    if (data.user) await loadUserData(accountFromUser(data.user));
-    return { ok: true };
-  }, [loadUserData]);
+  const signIn = useCallback<AppContextValue["signIn"]>(
+    async (email, password) => {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return { ok: false, error: mapAuthError(error.message) };
+      if (data.user) await loadUserData(accountFromUser(data.user));
+      return { ok: true };
+    },
+    [loadUserData],
+  );
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
@@ -201,13 +203,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const requestPasswordReset = useCallback<AppContextValue["requestPasswordReset"]>(
     async (email) => {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/login`,
+        redirectTo: `${window.location.origin}/reset-password`,
       });
       if (error) return { ok: false, error: mapAuthError(error.message) };
       return { ok: true };
     },
     [],
   );
+
+  const updatePassword = useCallback<AppContextValue["updatePassword"]>(async (password) => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      return {
+        ok: false,
+        error: "Link expirado ou inválido. Solicite um novo link de recuperação.",
+      };
+    }
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) return { ok: false, error: mapAuthError(error.message) };
+    return { ok: true };
+  }, []);
 
   const resetAccountData = useCallback(async () => {
     const account = stateRef.current.account;
@@ -313,20 +328,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const persistApplication = useCallback(async (application: Application) => {
     const account = stateRef.current.account;
     if (!account) return false;
-    const { error } = await supabase
-      .from("applications")
-      .upsert({
-        id: application.id,
-        user_id: account.id,
-        data: application as unknown as NonNullable<Json>,
-        updated_at: new Date().toISOString(),
-      });
+    const { error } = await supabase.from("applications").upsert({
+      id: application.id,
+      user_id: account.id,
+      data: application as unknown as NonNullable<Json>,
+      updated_at: new Date().toISOString(),
+    });
     logPersistError("application", error);
     return !error;
   }, []);
 
   const upsertApplication = useCallback<AppContextValue["upsertApplication"]>(
     async (application) => {
+      const isNew = !stateRef.current.applications.some((a) => a.id === application.id);
+      const snap = application.jobSnapshot;
+      if (
+        isNew &&
+        snap &&
+        (snap.isDemo || snap.availabilityStatus === "demo" || snap.source === "seed")
+      ) {
+        return false; // vaga demo nunca vira candidatura
+      }
       if (!(await persistApplication(application))) return false;
       setState((prev) => {
         const exists = prev.applications.some((a) => a.id === application.id);
@@ -347,7 +369,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const updated = stateRef.current.applications.find((a) => a.id === id);
       if (!updated) return false;
       const at = new Date().toISOString();
-      return upsertApplication({ ...updated, status, appliedAt: status === "Currículo enviado" && (!updated.appliedAt || updated.status === "Interesse" || updated.status === "Interessado") ? at : updated.appliedAt, history: [...(updated.history ?? []), { status, at }] });
+      const confirming = status === "Currículo enviado" || status === "Candidatado";
+      return upsertApplication({
+        ...updated,
+        status,
+        // Mover para "Currículo enviado" é a confirmação manual do usuário;
+        // voltar para "Interessado" desfaz a afirmação de envio.
+        submissionState:
+          status === "Interessado" || status === "Interesse"
+            ? "saved"
+            : confirming
+              ? updated.submissionState === "internal"
+                ? "internal"
+                : "confirmed_manual"
+              : (updated.submissionState ?? "confirmed_manual"),
+        submissionConfirmedAt: confirming
+          ? (updated.submissionConfirmedAt ?? at)
+          : updated.submissionConfirmedAt,
+        appliedAt: confirming && !updated.appliedAt ? at : updated.appliedAt,
+        history: [...(updated.history ?? []), { status, at }],
+      });
     },
     [upsertApplication],
   );
@@ -372,9 +413,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const wasSaved = stateRef.current.savedJobs.includes(jobId);
     setState((prev) => ({
       ...prev,
-      savedJobs: wasSaved
-        ? prev.savedJobs.filter((j) => j !== jobId)
-        : [jobId, ...prev.savedJobs],
+      savedJobs: wasSaved ? prev.savedJobs.filter((j) => j !== jobId) : [jobId, ...prev.savedJobs],
     }));
     if (!account) return;
     const op = wasSaved
@@ -387,11 +426,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       hydrated,
-      reloadData: async () => { const account = stateRef.current.account; if (account) await loadUserData(account); },
+      reloadData: async () => {
+        const account = stateRef.current.account;
+        if (account) await loadUserData(account);
+      },
       signUp,
       signIn,
       signOut,
       requestPasswordReset,
+      updatePassword,
       resetAccountData,
       updateProfile,
       saveResume,
@@ -410,6 +453,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
       requestPasswordReset,
+      updatePassword,
       resetAccountData,
       updateProfile,
       saveResume,

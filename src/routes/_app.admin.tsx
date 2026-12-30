@@ -42,7 +42,10 @@ export const Route = createFileRoute("/_app/admin")({
       { title: "Painel Administrativo — Matchfy" },
       { name: "description", content: "Gestão de usuários, assinaturas e suporte do Matchfy." },
       { property: "og:title", content: "Painel Administrativo — Matchfy" },
-      { property: "og:description", content: "Gestão de usuários, assinaturas e suporte do Matchfy." },
+      {
+        property: "og:description",
+        content: "Gestão de usuários, assinaturas e suporte do Matchfy.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -80,9 +83,7 @@ function AdminPage() {
             <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />
             Acesso restrito
           </CardTitle>
-          <CardDescription>
-            Esta área é exclusiva do administrador do Matchfy.
-          </CardDescription>
+          <CardDescription>Esta área é exclusiva do administrador do Matchfy.</CardDescription>
         </CardHeader>
       </Card>
     );
@@ -137,11 +138,7 @@ function AdminPanel() {
         <StatCard
           icon={CreditCard}
           label="Receita confirmada (30d)"
-          value={
-            ov?.stripeConfigured
-              ? formatBRL(ov.confirmedRevenueCents)
-              : "Stripe indisponível"
-          }
+          value={ov?.stripeConfigured ? formatBRL(ov.confirmedRevenueCents) : "Stripe indisponível"}
         />
       </div>
 
@@ -218,12 +215,53 @@ function AdminPanel() {
               <CardDescription>Chamadas registradas, falhas e custo estimado.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              <p>Chamadas de IA: <strong>{ov?.aiCalls30d ?? 0}</strong></p>
-              <p>Falhas de integração IA: <strong>{ov?.aiErrors30d ?? 0}</strong></p>
-              <p>Custo estimado: <strong>US$ {(ov?.aiCostUsd30d ?? 0).toFixed(4)}</strong></p>
-              <p className="text-xs text-muted-foreground">
-                Integração Stripe: {ov?.stripeConfigured ? "Ativa" : "Indisponível (aguardando ativação)"}
+              {!ov?.aiHasData ? (
+                <p className="text-muted-foreground">
+                  Sem chamadas de IA registradas nos últimos 30 dias. Nenhuma métrica é estimada sem
+                  registro real.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Chamadas de IA: <strong>{ov.aiCalls30d}</strong> · Falhas:{" "}
+                    <strong>{ov.aiErrors30d}</strong> ({ov.aiErrorRatePercent}%)
+                  </p>
+                  <p>
+                    Tokens: <strong>{ov.aiInputTokens30d.toLocaleString("pt-BR")}</strong> entrada ·{" "}
+                    <strong>{ov.aiOutputTokens30d.toLocaleString("pt-BR")}</strong> saída
+                  </p>
+                  <p>
+                    Custo registrado: <strong>US$ {ov.aiCostUsd30d.toFixed(4)}</strong>
+                  </p>
+                  <ul className="space-y-1 border-t pt-2 text-xs text-muted-foreground">
+                    {ov.aiByEndpoint.map((e) => (
+                      <li key={e.endpoint}>
+                        {e.endpoint}: {e.calls} chamada(s), {e.errors} falha(s), US${" "}
+                        {e.costUsd.toFixed(4)}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <p className="border-t pt-2 text-xs text-muted-foreground">
+                Pagamentos confirmados (30d): {ov?.paymentsCount30d ?? 0} · Integração Stripe:{" "}
+                {ov?.stripeConfigured ? "Configurada" : "Indisponível (aguardando ativação)"}
               </p>
+              {(ov?.paymentEvents ?? []).length > 0 && (
+                <ul className="space-y-1 text-xs text-muted-foreground">
+                  {(ov?.paymentEvents ?? []).slice(0, 5).map((e, i) => (
+                    <li key={`${e.event_type}-${i}`}>
+                      Webhook {e.event_type}: {e.status}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(ov?.jobReports ?? []).length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Denúncias de vagas aguardando moderação: <strong>{ov?.jobReports.length}</strong>{" "}
+                  (detalhes em Suporte).
+                </p>
+              )}
             </CardContent>
           </Card>
           <Card>
@@ -250,7 +288,9 @@ function AdminPanel() {
                 onClick={async () => {
                   try {
                     await adminToggleJobSync({ data: { paused: !ov?.jobSync?.paused } });
-                    toast.success(ov?.jobSync?.paused ? "Sincronização retomada." : "Sincronização pausada.");
+                    toast.success(
+                      ov?.jobSync?.paused ? "Sincronização retomada." : "Sincronização pausada.",
+                    );
                     void queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
                   } catch {
                     toast.error("Não foi possível alterar o estado da sincronização.");
@@ -267,7 +307,9 @@ function AdminPanel() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Eventos de segurança</CardTitle>
-              <CardDescription>Bloqueios de SSRF, assinaturas inválidas e acessos negados.</CardDescription>
+              <CardDescription>
+                Bloqueios de SSRF, assinaturas inválidas e acessos negados.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
               {(ov?.securityEvents ?? []).length === 0 ? (
@@ -287,11 +329,15 @@ function AdminPanel() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Auditoria administrativa</CardTitle>
-              <CardDescription>Alterações de plano, uso e sincronização registradas.</CardDescription>
+              <CardDescription>
+                Alterações de plano, uso e sincronização registradas.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
               {(ov?.auditLogs ?? []).length === 0 ? (
-                <p className="text-muted-foreground">Nenhuma ação administrativa registrada ainda.</p>
+                <p className="text-muted-foreground">
+                  Nenhuma ação administrativa registrada ainda.
+                </p>
               ) : (
                 (ov?.auditLogs ?? []).slice(0, 15).map((log) => (
                   <div key={log.id} className="flex items-center justify-between border-b pb-1.5">
@@ -328,12 +374,14 @@ function AdminPanel() {
                     <CardTitle className="text-base">{f.subject}</CardTitle>
                   </div>
                   <CardDescription>
-                    {f.user_email ?? "Usuário"} ·{" "}
-                    {new Date(f.created_at).toLocaleString("pt-BR")}
+                    {f.user_email ?? "Usuário"} · {new Date(f.created_at).toLocaleString("pt-BR")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex gap-2 text-sm">
-                  <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <MessageSquare
+                    className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                    aria-hidden
+                  />
                   <p className="whitespace-pre-wrap">{f.message}</p>
                 </CardContent>
               </Card>
@@ -382,7 +430,9 @@ function UserRow({ user, onChanged }: { user: AdminUserRow; onChanged: () => voi
   const save = async () => {
     setSaving(true);
     try {
-      await adminSetSubscription({ data: { userId: user.userId, plan, billingCycle: cycle, status } });
+      await adminSetSubscription({
+        data: { userId: user.userId, plan, billingCycle: cycle, status },
+      });
       toast.success(
         status === "active"
           ? `Plano ${PLANS[plan].name} ativado para ${user.email}.`

@@ -8,10 +8,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { JOB_SOURCES, type FetchedJob } from "../../../../services/job-sources";
 import { parseJobPosting } from "../../../../services/job-parser";
-import {
-  deduplicateJobBatch,
-  getSourceReliability,
-} from "../../../../services/job-intelligence";
+import { deduplicateJobBatch, getSourceReliability } from "../../../../services/job-intelligence";
 import { assessJobScamRisk } from "../../../../services/scam-detector";
 import type { Json } from "../../../../integrations/supabase/types";
 
@@ -103,9 +100,7 @@ function toRow(
     last_verified_at: nowIso,
     url: job.url.slice(0, 500),
     published_at:
-      published && !Number.isNaN(Date.parse(published))
-        ? published
-        : nowIso.slice(0, 10),
+      published && !Number.isNaN(Date.parse(published)) ? published : nowIso.slice(0, 10),
     is_active: true,
     synced_at: nowIso,
   };
@@ -215,7 +210,7 @@ export const Route = createFileRoute("/api/public/cron/sync-jobs")({
             deduplicated_count: deduplicatedCount,
             upserted_count: upserted,
             expired_count: expiredCount ?? 0,
-            source_report: report as unknown as Json,
+            source_report: report as unknown as NonNullable<Json>,
           });
           await finish(summary);
           return Response.json(summary);

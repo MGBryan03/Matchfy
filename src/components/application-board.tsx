@@ -23,10 +23,14 @@ import { useJobsData } from "@/lib/jobs";
 import {
   applicationColumns,
   applicationMetrics,
+  applicationSubmissionLabel,
+  applicationSubmissionState,
   boardStatus,
+  isDemoJob,
+  SUBMISSION_LABEL,
   type BoardStatus,
 } from "@/lib/stage5";
-import type { Application, Job } from "@/lib/types";
+import type { Application, ApplicationSubmissionState, Job } from "@/lib/types";
 import { supabase } from "@/integrations/supabase/client";
 
 export function ApplicationBoard() {
@@ -58,15 +62,28 @@ export function ApplicationBoard() {
     if (!editing) return;
     setBusy(true);
     const original = state.applications.find((a) => a.id === editing.id);
-    if (editing.responseAt && (!editing.appliedAt || Date.parse(editing.responseAt) < Date.parse(editing.appliedAt))) {
-      toast.error("A data de resposta precisa ser posterior ou igual ao envio.");
+    if (
+      editing.responseAt &&
+      (!editing.appliedAt || Date.parse(editing.responseAt) < Date.parse(editing.appliedAt))
+    ) {
+      toast.error("A data de resposta precisa ser posterior ou igual à data de envio confirmada.");
       setBusy(false);
       return;
     }
     const now = new Date().toISOString();
+    const submissionState = applicationSubmissionState(editing);
     const app = {
       ...editing,
-      appliedAt: !editing.appliedAt && boardStatus(editing.status) === "Currículo enviado" ? now : editing.appliedAt,
+      submissionState,
+      submissionConfirmedAt:
+        submissionState === "confirmed_manual" || submissionState === "internal"
+          ? (editing.submissionConfirmedAt ?? editing.appliedAt ?? now)
+          : editing.submissionConfirmedAt,
+      appliedAt:
+        !editing.appliedAt &&
+        (submissionState === "confirmed_manual" || submissionState === "internal")
+          ? now
+          : editing.appliedAt,
       history:
         original?.status !== editing.status
           ? [...(original?.history ?? []), { status: editing.status, at: now }]
@@ -112,8 +129,8 @@ export function ApplicationBoard() {
         ))}
       </div>
       <p className="text-xs text-muted-foreground">
-        Taxas calculadas sobre {metrics.submitted} candidaturas enviadas. Respostas e prazo usam a
-        data de resposta registrada.
+        Taxas calculadas sobre {metrics.submitted} candidaturas com envio confirmado por você (ou
+        pelo Matchfy). Salvas/redirecionadas sem confirmação não contam como enviadas.
       </p>
       {state.applications.length > 0 && (
         <section className="grid gap-6 border-y py-5 lg:grid-cols-2">
@@ -140,7 +157,7 @@ export function ApplicationBoard() {
               <h2 className="font-semibold">Melhor currículo por taxa de resposta</h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 {metrics.bestResume
-                  ? `${metrics.bestResume.resume.name} · ${Math.round(metrics.bestResume.rate * 100)}% · ${metrics.bestResume.uses} envios`
+                  ? `${metrics.bestResume.resume.name} · ${Math.round(metrics.bestResume.rate * 100)}% · ${metrics.bestResume.uses} envios confirmados`
                   : "Vincule currículos e registre respostas para comparar resultados."}
               </p>
             </div>
@@ -215,7 +232,11 @@ export function ApplicationBoard() {
                               </p>
                             </div>
                           </div>
-                          <Badge variant="secondary">{a.score}% match</Badge>
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="secondary">{a.score}% match</Badge>
+                            <Badge variant="outline">{applicationSubmissionLabel(a)}</Badge>
+                            {isDemoJob(job) && <Badge variant="destructive">Demo</Badge>}
+                          </div>
                           {a.interviewAt && (
                             <p className="flex gap-1 text-xs text-muted-foreground">
                               <Calendar className="h-3 w-3" />
@@ -274,11 +295,34 @@ export function ApplicationBoard() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2 sm:col-span-2">
                   <p className="text-sm font-medium">Vaga vinculada</p>
-                  <Select value={editing.jobId} onValueChange={id => { const job = getJob(id); if (job) setEditing({ ...editing, jobId: id, jobSnapshot: job, companyName: getCompany(job.companyId).name, interviewId: undefined }); }}>
-                    <SelectTrigger aria-label="Vaga vinculada"><SelectValue /></SelectTrigger>
+                  <Select
+                    value={editing.jobId}
+                    onValueChange={(id) => {
+                      const job = getJob(id);
+                      if (job)
+                        setEditing({
+                          ...editing,
+                          jobId: id,
+                          jobSnapshot: job,
+                          companyName: getCompany(job.companyId).name,
+                          interviewId: undefined,
+                        });
+                    }}
+                  >
+                    <SelectTrigger aria-label="Vaga vinculada">
+                      <SelectValue />
+                    </SelectTrigger>
                     <SelectContent>
-                      {!jobs.some(j => j.id === editing.jobId) && <SelectItem value={editing.jobId}>{editing.jobSnapshot?.title ?? "Vaga arquivada"}</SelectItem>}
-                      {jobs.map(job => <SelectItem key={job.id} value={job.id}>{job.title} — {getCompany(job.companyId).name}</SelectItem>)}
+                      {!jobs.some((j) => j.id === editing.jobId) && (
+                        <SelectItem value={editing.jobId}>
+                          {editing.jobSnapshot?.title ?? "Vaga arquivada"}
+                        </SelectItem>
+                      )}
+                      {jobs.map((job) => (
+                        <SelectItem key={job.id} value={job.id}>
+                          {job.title} — {getCompany(job.companyId).name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -299,6 +343,33 @@ export function ApplicationBoard() {
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">Estado do envio</p>
+                  <Select
+                    value={applicationSubmissionState(editing)}
+                    onValueChange={(v) =>
+                      setEditing({ ...editing, submissionState: v as ApplicationSubmissionState })
+                    }
+                  >
+                    <SelectTrigger aria-label="Estado do envio">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(["saved", "redirected", "confirmed_manual"] as const).map((state) => (
+                        <SelectItem key={state} value={state}>
+                          {SUBMISSION_LABEL[state]}
+                        </SelectItem>
+                      ))}
+                      {applicationSubmissionState(editing) === "internal" && (
+                        <SelectItem value="internal">{SUBMISSION_LABEL.internal}</SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    O Matchfy não envia candidaturas por você hoje; confirme manualmente após se
+                    candidatar no canal oficial.
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <p className="text-sm font-medium">Currículo vinculado</p>
@@ -322,7 +393,7 @@ export function ApplicationBoard() {
                   </Select>
                 </div>
                 <label className="space-y-2 text-sm font-medium">
-                  Data de envio
+                  Data de envio confirmada por você
                   <Input
                     type="date"
                     value={editing.appliedAt?.slice(0, 10) ?? ""}

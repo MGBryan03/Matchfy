@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { checkOperationalRateLimit, getServerEffectivePlan, recordAiUsage, recordSecurityEvent } from "@/lib/usage.server";
+import {
+  checkOperationalRateLimit,
+  getServerEffectivePlan,
+  recordAiUsage,
+  recordSecurityEvent,
+  requireAiConsent,
+} from "@/lib/usage.server";
 
 const contentSchema = z.object({
   fullName: z.string(),
@@ -32,13 +38,36 @@ export const translateResumeToEnglish = createServerFn({ method: "POST" })
     const userId = context.userId;
     const plan = await getServerEffectivePlan(userId);
     if (plan === "free") {
-      await recordSecurityEvent({ userId, eventType: "plan_denied", severity: "low", endpoint: "translateResumeToEnglish" });
-      return { ok: false as const, error: "A tradução internacional está disponível nos planos Premium e Pro." };
+      await recordSecurityEvent({
+        userId,
+        eventType: "plan_denied",
+        severity: "low",
+        endpoint: "translateResumeToEnglish",
+      });
+      return {
+        ok: false as const,
+        error: "A tradução internacional está disponível nos planos Premium e Pro.",
+      };
     }
+    const consent = await requireAiConsent(userId);
+    if (!consent.allowed) return { ok: false as const, error: consent.error };
+    const key = process.env["LOVABLE_API_KEY"];
+    if (!key) return { ok: false as const, error: "Tradução indisponível no momento." };
     const rl = await checkOperationalRateLimit(userId, "translate");
     if (!rl.allowed) {
-      await recordAiUsage({ userId, endpoint: "translate", model: "openai/gpt-6-astra", inputChars: 0, outputChars: 0, status: "rate_limited", latencyMs: 0 });
-      return { ok: false as const, error: "Muitas traduções em poucos minutos. Aguarde um instante." };
+      await recordAiUsage({
+        userId,
+        endpoint: "translate",
+        model: "openai/gpt-6-astra",
+        inputChars: 0,
+        outputChars: 0,
+        status: "rate_limited",
+        latencyMs: 0,
+      });
+      return {
+        ok: false as const,
+        error: "Muitas traduções em poucos minutos. Aguarde um instante.",
+      };
     }
     const { data: quotaData } = await context.supabase.rpc("consume_feature_quota", {
       _feature: "translations",
@@ -47,14 +76,25 @@ export const translateResumeToEnglish = createServerFn({ method: "POST" })
     });
     const quota = quotaData as { allowed?: boolean } | null;
     if (!quota?.allowed) {
-      await recordAiUsage({ userId, endpoint: "translate", model: "openai/gpt-6-astra", inputChars: 0, outputChars: 0, status: "quota_exceeded", latencyMs: 0 });
+      await recordAiUsage({
+        userId,
+        endpoint: "translate",
+        model: "openai/gpt-6-astra",
+        inputChars: 0,
+        outputChars: 0,
+        status: "quota_exceeded",
+        latencyMs: 0,
+      });
       return { ok: false as const, error: "Limite mensal de traduções atingido." };
     }
 
-    const key = process.env["LOVABLE_API_KEY"];
-    if (!key) return { ok: false as const, error: "Tradução indisponível no momento." };
     const startedAt = Date.now();
-    const serialized = JSON.stringify(data.content);
+    // Minimização: nome e contato não vão para a IA; são restaurados localmente.
+    const serialized = JSON.stringify({
+      ...data.content,
+      fullName: "__FULL_NAME__",
+      contact: "__CONTACT__",
+    });
     const str = { type: "string" };
     const strArr = { type: "array", items: str };
     const obj = (props: Record<string, unknown>) => ({
@@ -69,7 +109,10 @@ export const translateResumeToEnglish = createServerFn({ method: "POST" })
       contact: str,
       summary: str,
       skills: strArr,
-      experiences: { type: "array", items: obj({ id: str, company: str, role: str, period: str, bullets: strArr }) },
+      experiences: {
+        type: "array",
+        items: obj({ id: str, company: str, role: str, period: str, bullets: strArr }),
+      },
       education: { type: "array", items: obj({ id: str, line: str }) },
       certifications: strArr,
       languages: strArr,
@@ -94,11 +137,21 @@ export const translateResumeToEnglish = createServerFn({ method: "POST" })
       }),
     });
     if (!res.ok || !res.body) {
-      await recordAiUsage({ userId, endpoint: "translate", model: "openai/gpt-6-astra", inputChars: serialized.length, outputChars: 0, status: "error", latencyMs: Date.now() - startedAt });
+      await recordAiUsage({
+        userId,
+        endpoint: "translate",
+        model: "openai/gpt-6-astra",
+        inputChars: serialized.length,
+        outputChars: 0,
+        status: "error",
+        latencyMs: Date.now() - startedAt,
+      });
     }
-    if (res.status === 429) return { ok: false as const, error: "Muitas solicitações. Tente em instantes." };
+    if (res.status === 429)
+      return { ok: false as const, error: "Muitas solicitações. Tente em instantes." };
     if (res.status === 402) return { ok: false as const, error: "Créditos de IA esgotados." };
-    if (!res.ok || !res.body) return { ok: false as const, error: "Não foi possível traduzir agora." };
+    if (!res.ok || !res.body)
+      return { ok: false as const, error: "Não foi possível traduzir agora." };
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -123,10 +176,28 @@ export const translateResumeToEnglish = createServerFn({ method: "POST" })
     }
     try {
       const parsed = contentSchema.parse(JSON.parse(raw));
-      await recordAiUsage({ userId, endpoint: "translate", model: "openai/gpt-6-astra", inputChars: serialized.length, outputChars: raw.length, status: "ok", latencyMs: Date.now() - startedAt });
+      parsed.fullName = data.content.fullName;
+      parsed.contact = data.content.contact;
+      await recordAiUsage({
+        userId,
+        endpoint: "translate",
+        model: "openai/gpt-6-astra",
+        inputChars: serialized.length,
+        outputChars: raw.length,
+        status: "ok",
+        latencyMs: Date.now() - startedAt,
+      });
       return { ok: true as const, content: parsed };
     } catch {
-      await recordAiUsage({ userId, endpoint: "translate", model: "openai/gpt-6-astra", inputChars: serialized.length, outputChars: raw.length, status: "error", latencyMs: Date.now() - startedAt });
+      await recordAiUsage({
+        userId,
+        endpoint: "translate",
+        model: "openai/gpt-6-astra",
+        inputChars: serialized.length,
+        outputChars: raw.length,
+        status: "error",
+        latencyMs: Date.now() - startedAt,
+      });
       return { ok: false as const, error: "A tradução veio em formato inválido. Tente novamente." };
     }
   });

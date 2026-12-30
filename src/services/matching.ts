@@ -7,7 +7,6 @@
  * Importante: compatibilidade NÃO é probabilidade de contratação.
  */
 import type { Job, MatchResult, Profile, Seniority } from "../lib/types";
-import { jobs as allJobs } from "../lib/mock-data";
 import {
   containsWholeTerm,
   evaluateRequirementWithIntelligence,
@@ -15,7 +14,9 @@ import {
   normalizeText,
 } from "./skill-intelligence";
 
-export const MATCH_ALGORITHM_VERSION = "2.0.0";
+export const MATCH_ALGORITHM_VERSION = "2.1.0";
+export const MATCH_CACHE_TTL_MS = 5 * 60 * 1000;
+export const MATCH_CACHE_MAX_ENTRIES = 1000;
 
 export interface MatchWeights {
   required: number;
@@ -56,43 +57,74 @@ const LICENSE_PATTERNS: { code: string; label: string; regex: RegExp }[] = [
   { code: "cnh", label: "CNH válida", regex: /\bcnh\b/i },
 ];
 
-const matchCache = new Map<string, MatchResult>();
-const MAX_CACHE_SIZE = 2000;
+interface MatchCacheEntry {
+  result: MatchResult;
+  expiresAt: number;
+}
+const matchCache = new Map<string, MatchCacheEntry>();
 
-function profileFingerprint(profile: Profile): string {
-  return [
-    profile.goal.targetRole,
-    profile.goal.area,
-    profile.goal.seniority,
-    profile.goal.workModel,
-    profile.goal.yearsOfExperience,
-    profile.personal.city,
-    profile.personal.state,
-    profile.personal.country,
-    profile.skills.map((s) => `${s.name}:${s.level}`).join(","),
-    profile.experiences.map((e) => `${e.role}@${e.company}:${e.startDate}-${e.endDate}`).join(","),
-    profile.certifications.map((c) => c.name).join(","),
-    profile.languages.map((l) => `${l.language}:${l.level}`).join(","),
-  ].join("|");
+export interface MatchCacheOptions {
+  now?: number;
+  ttlMs?: number;
+  maxEntries?: number;
 }
 
-function jobFingerprint(job: Job): string {
-  return [
-    job.id,
-    job.title,
-    job.area,
-    job.seniority,
-    job.workModel,
-    job.location,
-    job.minYears,
-    job.requirements.join(","),
-    job.desirableRequirements.join(","),
-    (job.geoRestrictions ?? []).join(","),
-  ].join("|");
+/** Serialização estável (chaves ordenadas) de TODOS os campos que podem afetar o resultado. */
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableStringify(v)}`).join(",")}}`;
+}
+
+/** Hash não-criptográfico duplo: a chave nunca guarda texto pessoal do perfil/vaga. */
+function hashText(text: string, seed: number): string {
+  let h1 = 0xdeadbeef ^ seed;
+  let h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * Chave completa e versionada: perfil inteiro (incl. descrição/responsabilidades/
+ * conquistas das experiências, formação, bio), vaga inteira (incl. descrição,
+ * responsabilidades, keywords, restrições) e pesos. Qualquer alteração nesses
+ * dados gera outra chave — ex.: adicionar PostgreSQL à experiência recalcula.
+ */
+export function matchCacheKey(
+  profile: Profile,
+  job: Job,
+  weights: MatchWeights = DEFAULT_MATCH_WEIGHTS,
+): string {
+  const payload = stableStringify({ v: MATCH_ALGORITHM_VERSION, profile, job, weights });
+  return `${MATCH_ALGORITHM_VERSION}:${payload.length}:${hashText(payload, 0)}:${hashText(payload, 0x9e3779b9)}`;
+}
+
+function cloneResult(result: MatchResult): MatchResult {
+  return typeof structuredClone === "function"
+    ? structuredClone(result)
+    : (JSON.parse(JSON.stringify(result)) as MatchResult);
 }
 
 export function clearMatchCache() {
   matchCache.clear();
+}
+
+export function getMatchCacheStats(now = Date.now()): {
+  size: number;
+  ttlMs: number;
+  maxEntries: number;
+} {
+  for (const [key, entry] of matchCache) if (entry.expiresAt <= now) matchCache.delete(key);
+  return { size: matchCache.size, ttlMs: MATCH_CACHE_TTL_MS, maxEntries: MATCH_CACHE_MAX_ENTRIES };
 }
 
 export function profileTerms(profile: Profile): string[] {
@@ -120,15 +152,22 @@ export function calculateMatch(
   profile: Profile,
   job: Job,
   weights: MatchWeights = DEFAULT_MATCH_WEIGHTS,
+  cacheOptions: MatchCacheOptions = {},
 ): MatchResult {
-  const isDefaultWeights = weights === DEFAULT_MATCH_WEIGHTS;
-  const cacheKey = isDefaultWeights
-    ? `${MATCH_ALGORITHM_VERSION}::${profileFingerprint(profile)}::${jobFingerprint(job)}`
-    : null;
+  const now = cacheOptions.now ?? Date.now();
+  const ttlMs = Math.max(0, cacheOptions.ttlMs ?? MATCH_CACHE_TTL_MS);
+  const maxEntries = Math.max(1, Math.floor(cacheOptions.maxEntries ?? MATCH_CACHE_MAX_ENTRIES));
+  const cacheKey = ttlMs > 0 ? matchCacheKey(profile, job, weights) : null;
 
   if (cacheKey) {
     const cached = matchCache.get(cacheKey);
-    if (cached) return cached;
+    if (cached && cached.expiresAt > now) {
+      // LRU: leitura renova a posição, não o TTL.
+      matchCache.delete(cacheKey);
+      matchCache.set(cacheKey, cached);
+      return cloneResult(cached.result);
+    }
+    if (cached) matchCache.delete(cacheKey);
   }
 
   const evidences = extractProfileEvidences(profile);
@@ -140,10 +179,11 @@ export function calculateMatch(
   const missing: string[] = [];
   const unknownInfo: string[] = [];
   const incompatibleConstraints: string[] = [];
-  const matchedEvidences: { requirement: string; evidence: string; status: "met" | "partial" }[] = [];
+  const matchedEvidences: { requirement: string; evidence: string; status: "met" | "partial" }[] =
+    [];
 
   let knownSignals = 0;
-  let totalSignals = 7; // 7 dimensões principais
+  const totalSignals = 7; // 7 dimensões principais
 
   // 1. Requisitos obrigatórios (36%)
   let requiredScore = 55; // Ausência de requisitos não dá 100% automaticamente
@@ -156,12 +196,14 @@ export function calculateMatch(
         matched.push(req);
         points += 1;
         knownReqCount += 1;
-        if (ev.evidence) matchedEvidences.push({ requirement: req, evidence: ev.evidence, status: "met" });
+        if (ev.evidence)
+          matchedEvidences.push({ requirement: req, evidence: ev.evidence, status: "met" });
       } else if (ev.status === "partial") {
         partiallyMatched.push(req);
         points += 0.55;
         knownReqCount += 1;
-        if (ev.evidence) matchedEvidences.push({ requirement: req, evidence: ev.evidence, status: "partial" });
+        if (ev.evidence)
+          matchedEvidences.push({ requirement: req, evidence: ev.evidence, status: "partial" });
       } else if (ev.status === "unknown") {
         unknownInfo.push(`Confirmar requisito: ${req}`);
         points += 0.35;
@@ -186,11 +228,13 @@ export function calculateMatch(
       if (ev.status === "met") {
         differentials.push(req);
         points += 1;
-        if (ev.evidence) matchedEvidences.push({ requirement: req, evidence: ev.evidence, status: "met" });
+        if (ev.evidence)
+          matchedEvidences.push({ requirement: req, evidence: ev.evidence, status: "met" });
       } else if (ev.status === "partial") {
         partiallyMatched.push(req);
         points += 0.5;
-        if (ev.evidence) matchedEvidences.push({ requirement: req, evidence: ev.evidence, status: "partial" });
+        if (ev.evidence)
+          matchedEvidences.push({ requirement: req, evidence: ev.evidence, status: "partial" });
       } else if (ev.status === "unknown") {
         unknownInfo.push(`Confirmar diferencial: ${req}`);
         points += 0.35;
@@ -209,7 +253,9 @@ export function calculateMatch(
     knownSignals += 1;
   } else if (years <= 0) {
     expScore = 40;
-    unknownInfo.push(`Tempo total de experiência não informado (vaga solicita ${job.minYears}+ anos).`);
+    unknownInfo.push(
+      `Tempo total de experiência não informado (vaga solicita ${job.minYears}+ anos).`,
+    );
   } else {
     expScore = Math.min(100, (years / job.minYears) * 100);
     knownSignals += 1;
@@ -237,7 +283,9 @@ export function calculateMatch(
     const titleTokens = target.split(/\s+/).filter((t) => t.length > 2);
     const titleHits = titleTokens.filter((t) => containsWholeTerm(title, t)).length;
     const titleRatio = titleTokens.length ? titleHits / titleTokens.length : 0;
-    const sameArea = Boolean(targetArea && jobArea && (jobArea.includes(targetArea) || targetArea.includes(jobArea)));
+    const sameArea = Boolean(
+      targetArea && jobArea && (jobArea.includes(targetArea) || targetArea.includes(jobArea)),
+    );
     roleScore = Math.min(100, Math.round(titleRatio * 75 + (sameArea ? 35 : 0)));
   } else {
     unknownInfo.push("Cargo desejado e área de atuação não preenchidos.");
@@ -286,7 +334,9 @@ export function calculateMatch(
     knownSignals += 1;
     modelScore = sameModel ? 100 : wantsRemote && job.workModel !== "Remoto" ? 35 : 70;
     if (wantsRemote && job.workModel === "Presencial") {
-      incompatibleConstraints.push("Modalidade: perfil busca trabalho Remoto, mas a vaga é Presencial.");
+      incompatibleConstraints.push(
+        "Modalidade: perfil busca trabalho Remoto, mas a vaga é Presencial.",
+      );
     }
   } else {
     unknownInfo.push("Modalidade de trabalho preferida não informada.");
@@ -296,16 +346,26 @@ export function calculateMatch(
   const jobFullText = `${job.title} ${job.description} ${job.requirements.join(" ")}`;
   for (const lic of LICENSE_PATTERNS) {
     if (lic.regex.test(jobFullText) && !lic.regex.test(profileHaystack)) {
-      incompatibleConstraints.push(`Licença/registro profissional citado na vaga: ${lic.label} (não localizado no perfil).`);
+      incompatibleConstraints.push(
+        `Licença/registro profissional citado na vaga: ${lic.label} (não localizado no perfil).`,
+      );
     }
   }
 
   const dimensions = [
-    { label: "Requisitos obrigatórios", score: Math.round(requiredScore), weight: weights.required },
+    {
+      label: "Requisitos obrigatórios",
+      score: Math.round(requiredScore),
+      weight: weights.required,
+    },
     { label: "Experiência", score: Math.round(expScore), weight: weights.experience },
     { label: "Senioridade", score: Math.round(seniorityScore), weight: weights.seniority },
     { label: "Cargo/Área", score: Math.round(roleScore), weight: weights.roleArea },
-    { label: "Requisitos desejáveis", score: Math.round(desirableScore), weight: weights.desirable },
+    {
+      label: "Requisitos desejáveis",
+      score: Math.round(desirableScore),
+      weight: weights.desirable,
+    },
     { label: "Localização", score: Math.round(locationScore), weight: weights.location },
     { label: "Modalidade", score: Math.round(modelScore), weight: weights.modality },
   ];
@@ -319,11 +379,7 @@ export function calculateMatch(
 
   const coverage = Math.round((knownSignals / totalSignals) * 100);
   const confidence: "alta" | "media" | "baixa" =
-    coverage >= 80 && unknownInfo.length <= 1
-      ? "alta"
-      : coverage >= 50
-        ? "media"
-        : "baixa";
+    coverage >= 80 && unknownInfo.length <= 1 ? "alta" : coverage >= 50 ? "media" : "baixa";
 
   // Recomendações personalizadas vinculadas aos dados reais
   const recommendations: string[] = [];
@@ -338,10 +394,14 @@ export function calculateMatch(
     );
   }
   if (unknownInfo.length > 0) {
-    recommendations.push("Complete os dados pendentes do perfil para aumentar a confiança da análise.");
+    recommendations.push(
+      "Complete os dados pendentes do perfil para aumentar a confiança da análise.",
+    );
   }
   if (incompatibleConstraints.length > 0) {
-    recommendations.push("Confirme os pré-requisitos de localização, modalidade ou registro profissional antes de enviar a candidatura.");
+    recommendations.push(
+      "Confirme os pré-requisitos de localização, modalidade ou registro profissional antes de enviar a candidatura.",
+    );
   }
 
   const result: MatchResult = {
@@ -364,8 +424,14 @@ export function calculateMatch(
   };
 
   if (cacheKey) {
-    if (matchCache.size >= MAX_CACHE_SIZE) matchCache.clear();
-    matchCache.set(cacheKey, result);
+    matchCache.delete(cacheKey);
+    matchCache.set(cacheKey, { result: cloneResult(result), expiresAt: now + ttlMs });
+    // Evicção LRU dos mais antigos (nunca limpa o cache inteiro de uma vez).
+    while (matchCache.size > maxEntries) {
+      const oldest = matchCache.keys().next().value as string | undefined;
+      if (!oldest) break;
+      matchCache.delete(oldest);
+    }
   }
 
   return result;
@@ -383,8 +449,7 @@ export function estimateYears(profile: Profile): number {
   return Math.round((months / 12) * 10) / 10;
 }
 
-export function rankJobs(profile: Profile, list: Job[] = allJobs): MatchResult[] {
-  return list
-    .map((job) => calculateMatch(profile, job))
-    .sort((a, b) => b.score - a.score);
+/** Sem lista explícita retorna vazio: nunca usa o catálogo demo como padrão. */
+export function rankJobs(profile: Profile, list: Job[] = []): MatchResult[] {
+  return list.map((job) => calculateMatch(profile, job)).sort((a, b) => b.score - a.score);
 }

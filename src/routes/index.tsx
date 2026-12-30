@@ -57,7 +57,11 @@ const steps = [
 ];
 
 const benefits = [
-  { title: "Match inteligente", description: "Um score claro de 0 a 100 para cada vaga.", icon: Target },
+  {
+    title: "Match inteligente",
+    description: "Um score claro de 0 a 100 para cada vaga.",
+    icon: Target,
+  },
   {
     title: "Análise de compatibilidade",
     description: "Veja exatamente o que você atende e o que falta.",
@@ -73,7 +77,11 @@ const benefits = [
     description: "Uma versão do seu currículo feita para cada vaga.",
     icon: FileCheck2,
   },
-  { title: "Histórico de versões", description: "Cada versão independente e organizada.", icon: History },
+  {
+    title: "Histórico de versões",
+    description: "Cada versão independente e organizada.",
+    icon: History,
+  },
   {
     title: "Acompanhamento de candidaturas",
     description: "Do interesse à oferta, tudo em um quadro só.",
@@ -93,6 +101,9 @@ function Landing() {
             <span className="text-lg font-semibold tracking-tight">Matchfy</span>
           </Link>
           <nav className="flex items-center gap-2">
+            <Button asChild variant="ghost">
+              <Link to="/vagas">Vagas</Link>
+            </Button>
             <Button asChild variant="ghost">
               <Link to="/login">Entrar</Link>
             </Button>
@@ -133,9 +144,12 @@ function Landing() {
           <div className="ink-panel mx-auto mt-16 max-w-4xl rounded-2xl p-8 shadow-raised">
             <div className="grid gap-6 sm:grid-cols-3">
               {[
-                { value: "91%", label: "Match médio dos usuários ativos" },
-                { value: "8s", label: "Para gerar um currículo ATS" },
-                { value: "100%", label: "Baseado apenas nos seus dados reais" },
+                { value: "0–100", label: "Score de compatibilidade explicado por requisito" },
+                { value: "ATS", label: "Palavras-chave da vaga conferidas no seu currículo" },
+                {
+                  value: "Você decide",
+                  label: "O envio é sempre seu, pelo canal oficial da empresa",
+                },
               ].map((stat) => (
                 <div key={stat.label} className="text-center">
                   <p className="text-3xl font-bold text-primary">{stat.value}</p>
@@ -169,7 +183,9 @@ function Landing() {
 
         <section className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <h2 className="text-3xl font-bold">Tudo o que você precisa para se candidatar melhor</h2>
+            <h2 className="text-3xl font-bold">
+              Tudo o que você precisa para se candidatar melhor
+            </h2>
             <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {benefits.map((benefit) => (
                 <Card key={benefit.title} className="card-hover">

@@ -15,7 +15,9 @@ export const getPrivacyState = createServerFn({ method: "GET" })
     const [consentRes, reqRes] = await Promise.all([
       context.supabase
         .from("user_consents")
-        .select("terms_accepted_at, privacy_accepted_at, policy_version, marketing_emails, product_updates, ai_processing_consent, updated_at")
+        .select(
+          "terms_accepted_at, privacy_accepted_at, policy_version, marketing_emails, product_updates, ai_processing_consent, updated_at",
+        )
         .eq("user_id", context.userId)
         .maybeSingle(),
       context.supabase
@@ -31,8 +33,9 @@ export const getPrivacyState = createServerFn({ method: "GET" })
         privacy_accepted_at: null,
         policy_version: "2026-12-01",
         marketing_emails: false,
-        product_updates: true,
-        ai_processing_consent: true,
+        product_updates: false,
+        // Opt-in: sem registro explícito, IA fica desativada (fail-closed).
+        ai_processing_consent: false,
         updated_at: null,
       },
       requests: reqRes.data ?? [],

@@ -1,11 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo } from "react";
-import { Download, Sparkles, Upload } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Sparkles, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ATSScore } from "@/components/ats-score";
-import { ResumePreview, exportResumePdf } from "@/components/resume-preview";
+import {
+  ResumeExportButtons,
+  ResumePreview,
+  ResumeTemplatePicker,
+  type ResumeTemplateId,
+} from "@/components/resume-preview";
+import { getTemplate } from "@/lib/resume-export";
 import { EmptyState } from "@/components/states";
 import { useApp } from "@/lib/store";
 import { analyzeAts, buildBaseResume, createResume } from "@/services/ats";
@@ -14,7 +20,10 @@ export const Route = createFileRoute("/_app/resume/")({
   head: () => ({
     meta: [
       { title: "Meu currículo — Matchfy" },
-      { name: "description", content: "Currículo base gerado a partir do seu perfil profissional." },
+      {
+        name: "description",
+        content: "Currículo base gerado a partir do seu perfil profissional.",
+      },
       { property: "og:title", content: "Meu currículo — Matchfy" },
       { property: "og:description", content: "Seu currículo base em formato compatível com ATS." },
       { property: "og:type", content: "website" },
@@ -27,7 +36,16 @@ export const Route = createFileRoute("/_app/resume/")({
 function BaseResumePage() {
   const { state, saveResume } = useApp();
 
-  const content = useMemo(() => buildBaseResume(state.profile), [state.profile]);
+  const [templateId, setTemplateId] = useState<ResumeTemplateId>("ats");
+  const template = getTemplate(templateId);
+  const base = useMemo(() => buildBaseResume(state.profile), [state.profile]);
+  const content = useMemo(
+    () => ({
+      ...base,
+      language: templateId === "international" ? ("en" as const) : ("pt" as const),
+    }),
+    [base, templateId],
+  );
   const analysis = useMemo(() => analyzeAts(content), [content]);
   const hasProfile = state.profile.experiences.length > 0 || state.profile.skills.length > 0;
 
@@ -64,29 +82,29 @@ function BaseResumePage() {
           <Button
             variant="secondary"
             onClick={() => {
-              const resume = createResume({ name: "Currículo base", content });
+              const resume = createResume({ name: "Currículo base", content, mode: templateId });
               saveResume(resume);
               toast.success("Currículo base salvo na sua biblioteca.");
             }}
           >
             Salvar na biblioteca
           </Button>
-          <Button
-            onClick={() => {
-              if (!exportResumePdf(content, "curriculo-base"))
-                toast.error("Permita pop-ups para exportar o PDF.");
-            }}
-          >
-            <Download className="mr-2 h-4 w-4" aria-hidden />
-            Exportar PDF
-          </Button>
+          <ResumeExportButtons content={content} fileName="curriculo-base" template={template} />
         </div>
       </header>
 
+      <div className="space-y-2">
+        <ResumeTemplatePicker value={templateId} onChange={setTemplateId} />
+        <p className="text-xs text-muted-foreground">
+          {template.description} PDF direto com texto selecionável, DOCX editável, TXT e JSON — sem
+          caixa de impressão.
+        </p>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        <ResumePreview content={content} />
+        <ResumePreview content={content} template={template} />
         <div className="space-y-4">
-          <ATSScore analysis={analysis} />
+          <ATSScore analysis={analysis} content={content} />
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Adaptar para uma vaga</CardTitle>

@@ -31,6 +31,10 @@ function ForgotPasswordPage() {
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Informe um e-mail válido.");
+      return;
+    }
     setLoading(true);
     const result = await requestPasswordReset(email.trim());
     setLoading(false);

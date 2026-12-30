@@ -6,6 +6,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MatchBreakdown } from "@/components/match-breakdown";
+import {
+  ResumePreview,
+  ResumeTemplatePicker,
+  type ResumeTemplateId,
+} from "@/components/resume-preview";
+import { getTemplate } from "@/lib/resume-export";
+import { analyzeReadability } from "@/lib/readability";
+import { buildEvidenceReport } from "@/lib/evidence";
 import { EmptyState } from "@/components/states";
 import { useApp } from "@/lib/store";
 import { useJobsData } from "@/lib/jobs";
@@ -19,7 +27,10 @@ export const Route = createFileRoute("/_app/resume/create")({
   head: () => ({
     meta: [
       { title: "Gerar currículo ATS — Matchfy" },
-      { name: "description", content: "Crie uma versão do currículo adaptada aos requisitos da vaga." },
+      {
+        name: "description",
+        content: "Crie uma versão do currículo adaptada aos requisitos da vaga.",
+      },
       { property: "og:title", content: "Gerar currículo ATS — Matchfy" },
       { property: "og:description", content: "Currículo adaptado à vaga, sem inventar dados." },
       { property: "og:type", content: "website" },
@@ -36,6 +47,7 @@ function CreateResumePage() {
   const navigate = useNavigate();
   const { remaining, promptUpgrade } = useSubscription();
   const [generating, setGenerating] = useState(false);
+  const [templateId, setTemplateId] = useState<ResumeTemplateId>("ats");
 
   const job = jobId ? getJob(jobId) : undefined;
   const suggestions = useMemo(
@@ -60,7 +72,11 @@ function CreateResumePage() {
       const company = getCompany(job.companyId);
       const resume = createResume({
         name: `${job.title} — ${company.name}`,
-        content: result.content,
+        content: {
+          ...result.content,
+          language: templateId === "international" ? ("en" as const) : ("pt" as const),
+        },
+        mode: templateId,
         job,
         companyName: company.name,
       });
@@ -70,7 +86,17 @@ function CreateResumePage() {
       void navigate({ to: "/resume/$resumeId/edit", params: { resumeId: resume.id } });
     }, 900);
     return () => clearTimeout(timer);
-  }, [generating, job, result, saveResume, navigate]);
+  }, [
+    generating,
+    job,
+    result,
+    saveResume,
+    navigate,
+    templateId,
+    getCompany,
+    remaining,
+    promptUpgrade,
+  ]);
 
   if (!job || !result) {
     return (
@@ -144,6 +170,23 @@ function CreateResumePage() {
                 ))}
               </ol>
             </div>
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">Modelo linear</p>
+              <ResumeTemplatePicker value={templateId} onChange={setTemplateId} />
+              <p className="text-xs text-muted-foreground">{getTemplate(templateId).description}</p>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Legibilidade de extração estimada: {analyzeReadability(result.content).score}/100.{" "}
+              {buildEvidenceReport(result.content).summary}
+            </p>
+            <details>
+              <summary className="cursor-pointer text-sm font-medium">
+                Pré-visualizar a versão gerada
+              </summary>
+              <div className="mt-3 overflow-x-auto">
+                <ResumePreview content={result.content} template={getTemplate(templateId)} />
+              </div>
+            </details>
             <Button size="lg" disabled={generating} onClick={() => setGenerating(true)}>
               {generating ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />

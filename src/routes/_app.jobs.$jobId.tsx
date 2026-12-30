@@ -1,6 +1,14 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { ArrowLeft, Bookmark, BookmarkCheck, Building2, MapPin, Sparkles, Wallet } from "lucide-react";
+import {
+  ArrowLeft,
+  Bookmark,
+  BookmarkCheck,
+  Building2,
+  MapPin,
+  Sparkles,
+  Wallet,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,7 +16,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { MatchScore } from "@/components/match-score";
 import { MatchBreakdown } from "@/components/match-breakdown";
-import { EmptyState } from "@/components/states";
+import { EmptyState, ErrorState } from "@/components/states";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { applicationSubmissionLabel, applicationSubmissionState, isDemoJob } from "@/lib/stage5";
 import { Skeleton } from "@/components/ui/skeleton";
 import { relativeDate } from "@/components/job-card";
 import { useApp } from "@/lib/store";
@@ -20,7 +30,10 @@ export const Route = createFileRoute("/_app/jobs/$jobId")({
   head: () => ({
     meta: [
       { title: "Detalhes da vaga — Matchfy" },
-      { name: "description", content: "Veja requisitos, empresa e sua análise de compatibilidade." },
+      {
+        name: "description",
+        content: "Veja requisitos, empresa e sua análise de compatibilidade.",
+      },
       { property: "og:title", content: "Detalhes da vaga — Matchfy" },
       { property: "og:description", content: "Análise completa de compatibilidade com a vaga." },
       { property: "og:type", content: "website" },
@@ -33,12 +46,11 @@ export const Route = createFileRoute("/_app/jobs/$jobId")({
 function JobDetailPage() {
   const { jobId } = Route.useParams();
   const { state, upsertApplication, toggleSavedJob } = useApp();
-  const { getJob, getCompany, getJobUrl, isLoading } = useJobsData();
+  const { getJob, getCompany, getJobUrl, isLoading, isError, refetch } = useJobsData();
   const navigate = useNavigate();
   const job = getJob(jobId);
-  const [applied, setApplied] = useState(
-    state.applications.some((a) => a.jobId === jobId),
-  );
+  const [busy, setBusy] = useState(false);
+  const application = state.applications.find((a) => a.jobId === jobId);
 
   const match = useMemo(
     () => (job ? calculateMatch(state.profile, job) : null),
@@ -52,6 +64,16 @@ function JobDetailPage() {
         <Skeleton className="h-40 w-full" />
         <Skeleton className="h-64 w-full" />
       </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <ErrorState
+        title="Não foi possível carregar a vaga"
+        description="A fonte de vagas falhou. Nenhuma vaga demo foi exibida no lugar."
+        onRetry={refetch}
+      />
     );
   }
 
@@ -72,21 +94,49 @@ function JobDetailPage() {
   const company = getCompany(job.companyId);
   const saved = state.savedJobs.includes(job.id);
 
-  async function apply() {
-    if (!job) return;
+  const demo = isDemoJob(job);
+  const submission = application ? applicationSubmissionState(application) : null;
+  const originalUrl = getJobUrl(job.id);
+
+  async function saveToBoard(nextState: "saved" | "redirected" | "confirmed_manual") {
+    if (!job || demo) return;
+    setBusy(true);
+    const now = new Date().toISOString();
     const ok = await upsertApplication({
-      id: uid("app"),
+      id: application?.id ?? uid("app"),
       jobId: job.id,
-      status: "Candidatado",
-      appliedAt: new Date().toISOString(),
-      notes: "",
+      status:
+        nextState === "confirmed_manual"
+          ? "Currículo enviado"
+          : (application?.status ?? "Interessado"),
+      appliedAt:
+        nextState === "confirmed_manual"
+          ? application?.appliedAt || now
+          : (application?.appliedAt ?? ""),
+      notes: application?.notes ?? "",
       score: match?.score ?? 0,
       jobSnapshot: job,
       companyName: company.name,
+      submissionState: nextState,
+      submissionConfirmedAt:
+        nextState === "confirmed_manual"
+          ? (application?.submissionConfirmedAt ?? now)
+          : application?.submissionConfirmedAt,
+      ...(originalUrl ? { externalUrl: originalUrl } : {}),
+      history: application?.history,
     });
-    if (!ok) { toast.error("Não foi possível registrar a candidatura."); return; }
-    setApplied(true);
-    toast.success("Candidatura registrada no seu quadro.");
+    setBusy(false);
+    if (!ok) {
+      toast.error("Não foi possível salvar no seu quadro.");
+      return;
+    }
+    toast.success(
+      nextState === "confirmed_manual"
+        ? "Envio confirmado por você e registrado no quadro."
+        : nextState === "redirected"
+          ? "Salva no quadro como redirecionada. Confirme aqui depois de se candidatar no anúncio."
+          : "Vaga salva no seu quadro. Isso ainda não é uma candidatura enviada.",
+    );
   }
 
   return (
@@ -124,12 +174,59 @@ function JobDetailPage() {
                     : "A combinar"}
                 </Badge>
                 <Badge variant="outline">{relativeDate(job.publishedAt)}</Badge>
+                {demo && <Badge variant="destructive">Demo — não é uma vaga real</Badge>}
+                {application && (
+                  <Badge variant="outline">{applicationSubmissionLabel(application)}</Badge>
+                )}
               </div>
 
+              {demo && (
+                <Alert>
+                  <AlertTitle>Vaga demo</AlertTitle>
+                  <AlertDescription>
+                    Exemplo fictício de desenvolvimento. Candidatura bloqueada: ela não existe de
+                    verdade.
+                  </AlertDescription>
+                </Alert>
+              )}
               <div className="flex flex-wrap gap-3 pt-2">
-                <Button onClick={apply} disabled={applied}>
-                  {applied ? "Candidatura registrada" : "Candidatar-se"}
-                </Button>
+                {!application && (
+                  <Button onClick={() => void saveToBoard("saved")} disabled={busy || demo}>
+                    Salvar no quadro
+                  </Button>
+                )}
+                {originalUrl &&
+                  !demo &&
+                  submission !== "confirmed_manual" &&
+                  submission !== "internal" && (
+                    <Button asChild variant={application ? "default" : "secondary"}>
+                      <a
+                        href={originalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => void saveToBoard("redirected")}
+                      >
+                        Candidatar-se no anúncio original
+                      </a>
+                    </Button>
+                  )}
+                {application &&
+                  submission !== "confirmed_manual" &&
+                  submission !== "internal" &&
+                  !demo && (
+                    <Button
+                      variant="outline"
+                      onClick={() => void saveToBoard("confirmed_manual")}
+                      disabled={busy}
+                    >
+                      Já me candidatei — confirmar envio
+                    </Button>
+                  )}
+                {application && (
+                  <Button asChild variant="secondary">
+                    <Link to="/candidaturas">Acompanhar no quadro</Link>
+                  </Button>
+                )}
                 <Button asChild variant="secondary">
                   <Link to="/resume/create" search={{ jobId: job.id }}>
                     <Sparkles className="mr-2 h-4 w-4" aria-hidden />
@@ -144,13 +241,6 @@ function JobDetailPage() {
                   )}
                   {saved ? "Salva" : "Salvar vaga"}
                 </Button>
-                {getJobUrl(job.id) && (
-                  <Button asChild variant="ghost">
-                    <a href={getJobUrl(job.id)} target="_blank" rel="noopener noreferrer">
-                      Ver anúncio original
-                    </a>
-                  </Button>
-                )}
               </div>
             </CardContent>
           </Card>

@@ -34,6 +34,7 @@ import {
   prioritizeForJob,
 } from "@/services/ats-advanced";
 import { calculateMatch } from "@/services/matching";
+import { isDemoJob } from "@/lib/stage5";
 import { createResume } from "@/services/ats";
 import { uid } from "@/lib/profile-utils";
 const steps = [
@@ -94,6 +95,10 @@ function SmartPage() {
   const selectedJob = job ?? (search.jobId ? getJob(search.jobId) : undefined);
   async function begin() {
     if (!selectedJob || !source) return;
+    if (isDemoJob(selectedJob)) {
+      toast.error("Vaga demo: preparação de candidatura bloqueada.");
+      return;
+    }
     setBusy(true);
     try {
       const analysis = analyzeAtsAdvanced(source.content, selectedJob);
@@ -210,6 +215,7 @@ function SmartPage() {
         companyName: active.data.company,
         resumeId: resume.id,
         status: "Interessado",
+        submissionState: "saved",
         appliedAt: "",
         notes: "",
         score: active.data.match ?? 0,
@@ -267,14 +273,22 @@ function SmartPage() {
               <div className="space-y-3">
                 <h2 className="font-semibold">Vaga</h2>
                 <JobPicker initialJobId={search.jobId} onPick={setJob} />
-                {selectedJob && <p className="text-sm text-primary">{selectedJob.title}</p>}
+                {selectedJob && (
+                  <p className="text-sm text-primary">
+                    {selectedJob.title}
+                    {isDemoJob(selectedJob) ? " · Demo — candidatura bloqueada" : ""}
+                  </p>
+                )}
               </div>
               <div className="space-y-3">
                 <h2 className="font-semibold">Currículo</h2>
                 <ResumeSelect value={resumeId} onChange={setResumeId} />
               </div>
             </div>
-            <Button disabled={!selectedJob || !source || busy} onClick={() => void begin()}>
+            <Button
+              disabled={!selectedJob || !source || busy || isDemoJob(selectedJob)}
+              onClick={() => void begin()}
+            >
               <ArrowRight className="mr-2 h-4 w-4" />
               Preparar candidatura
             </Button>
@@ -391,8 +405,17 @@ function SmartPage() {
             )}
             {step === 4 && active.data.content && (
               <div className="space-y-3">
-                <Button variant="outline" onClick={() => { if (active.data.content) exportResumePdf(active.data.content, active.title); }}>Exportar currículo PDF</Button>
-                <div className="max-h-[650px] overflow-auto border"><ResumePreview content={active.data.content} /></div>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    if (active.data.content) exportResumePdf(active.data.content, active.title);
+                  }}
+                >
+                  Exportar currículo PDF
+                </Button>
+                <div className="max-h-[650px] overflow-auto border">
+                  <ResumePreview content={active.data.content} />
+                </div>
               </div>
             )}
             {step === 5 && (

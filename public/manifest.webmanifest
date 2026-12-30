@@ -1,0 +1,19 @@
+{
+  "name": "Matchfy — Match de vagas e currículo ATS",
+  "short_name": "Matchfy",
+  "description": "Encontre vagas compatíveis com seu perfil e gere currículos otimizados para ATS.",
+  "lang": "pt-BR",
+  "start_url": "/vagas",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#E50914",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,9 +13,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { JobCard } from "@/components/job-card";
-import { EmptyState } from "@/components/states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useApp } from "@/lib/store";
-import { useJobsData } from "@/lib/jobs";
+import { useJobAreas, useJobsServerSearch } from "@/lib/jobs";
 import { rankJobs } from "@/services/matching";
 
 export const Route = createFileRoute("/_app/jobs/")({
@@ -24,7 +25,10 @@ export const Route = createFileRoute("/_app/jobs/")({
       { title: "Encontrar vagas — Matchfy" },
       { name: "description", content: "Explore vagas ordenadas pela sua compatibilidade real." },
       { property: "og:title", content: "Encontrar vagas — Matchfy" },
-      { property: "og:description", content: "Vagas ordenadas por compatibilidade com seu perfil." },
+      {
+        property: "og:description",
+        content: "Vagas ordenadas por compatibilidade com seu perfil.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -34,28 +38,51 @@ export const Route = createFileRoute("/_app/jobs/")({
 
 function JobsPage() {
   const { state } = useApp();
-  const { jobs: allJobs, getCompany, isLoading, isLive } = useJobsData();
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [workModel, setWorkModel] = useState("all");
   const [seniority, setSeniority] = useState("all");
   const [area, setArea] = useState("all");
   const [minScore, setMinScore] = useState([0]);
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedQuery, workModel, seniority, area]);
+
+  // Busca, filtros e paginação no servidor; match ordena/filtra a página atual.
+  const search = useJobsServerSearch({
+    query: debouncedQuery,
+    workModel,
+    seniority,
+    area,
+    page,
+    pageSize: 20,
+  });
+  const areasQuery = useJobAreas();
+  const allJobs = useMemo(() => search.data?.jobs ?? [], [search.data?.jobs]);
+  const getCompany =
+    search.data?.getCompany ??
+    (() => ({
+      id: "unknown",
+      name: "Empresa não informada",
+      logo: "??",
+      description: "",
+      website: "",
+    }));
+  const isLoading = search.isLoading;
+  const isLive = search.data?.isLive ?? false;
+  const totalCount = search.data?.totalCount ?? 0;
+  const totalPages = search.data?.totalPages ?? 1;
 
   const ranked = useMemo(() => rankJobs(state.profile, allJobs), [state.profile, allJobs]);
-  const areas = useMemo(() => Array.from(new Set(allJobs.map((j) => j.area))).sort(), []);
+  const areas = areasQuery.data ?? [];
 
-  const results = ranked.filter((match) => {
-    const job = allJobs.find((j) => j.id === match.jobId);
-    if (!job) return false;
-    const company = getCompany(job.companyId);
-    const haystack = `${job.title} ${job.area} ${company.name} ${job.keywords.join(" ")}`.toLowerCase();
-    if (query && !haystack.includes(query.toLowerCase())) return false;
-    if (workModel !== "all" && job.workModel !== workModel) return false;
-    if (seniority !== "all" && job.seniority !== seniority) return false;
-    if (area !== "all" && job.area !== area) return false;
-    if (match.score < (minScore[0] ?? 0)) return false;
-    return true;
-  });
+  const results = ranked.filter((match) => match.score >= (minScore[0] ?? 0));
 
   return (
     <div className="space-y-6">
@@ -65,8 +92,8 @@ function JobsPage() {
           <p className="mt-1 text-muted-foreground">
             {isLoading
               ? "Carregando vagas atualizadas..."
-              : `${results.length} vagas de todas as áreas, ordenadas pela compatibilidade com seu perfil.`}
-            {isLive && !isLoading ? " Atualizadas automaticamente a cada 2h." : ""}
+              : `${totalCount} vagas encontradas no servidor; esta página está ordenada pela compatibilidade com seu perfil.`}
+            {isLive && !isLoading ? " Fonte: banco de vagas sincronizado." : ""}
           </p>
         </div>
         <Button asChild variant="outline">
@@ -111,7 +138,7 @@ function JobsPage() {
         <FilterSelect label="Área" value={area} onChange={setArea} options={areas} />
 
         <div className="space-y-2 lg:col-span-5">
-          <Label htmlFor="min-score">Compatibilidade mínima: {minScore[0]}%</Label>
+          <Label htmlFor="min-score">Compatibilidade mínima nesta página: {minScore[0]}%</Label>
           <Slider
             id="min-score"
             value={minScore}
@@ -123,18 +150,64 @@ function JobsPage() {
         </div>
       </div>
 
-      {results.length === 0 ? (
+      {search.data?.isDemo && (
+        <Alert>
+          <AlertTitle>Catálogo demo (desenvolvimento)</AlertTitle>
+          <AlertDescription>
+            Estas vagas são fictícias, só para desenvolvimento. Candidaturas estão bloqueadas nelas.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {isLoading ? (
+        <LoadingState />
+      ) : search.isError ? (
+        <ErrorState
+          title="Não foi possível carregar as vagas"
+          description="A busca no servidor falhou. Nenhuma vaga demo foi exibida no lugar."
+          onRetry={() => void search.refetch()}
+        />
+      ) : results.length === 0 ? (
         <EmptyState
           title="Nenhuma vaga encontrada"
-          description="Ajuste os filtros ou reduza a compatibilidade mínima."
+          description="Ajuste a busca/filtros ou reduza a compatibilidade mínima desta página."
         />
       ) : (
         <div className="grid gap-4">
           {results.map((match) => {
             const job = allJobs.find((j) => j.id === match.jobId);
-            return job ? <JobCard key={job.id} job={job} score={match.score} /> : null;
+            return job ? (
+              <JobCard
+                key={job.id}
+                job={job}
+                score={match.score}
+                company={getCompany(job.companyId)}
+              />
+            ) : null;
           })}
         </div>
+      )}
+
+      {totalPages > 1 && (
+        <nav className="flex items-center justify-between gap-3" aria-label="Paginação de vagas">
+          <Button
+            variant="outline"
+            disabled={page <= 1 || search.isFetching}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Anterior
+          </Button>
+          <span className="text-sm text-muted-foreground">
+            Página {page} de {totalPages} · {totalCount} vagas
+          </span>
+          <Button
+            variant="outline"
+            disabled={page >= totalPages || search.isFetching}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Próxima
+          </Button>
+        </nav>
       )}
     </div>
   );

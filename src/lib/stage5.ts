@@ -1,4 +1,11 @@
-import type { Application, ApplicationStatus, Job, Resume, ResumeContent } from "@/lib/types";
+import type {
+  Application,
+  ApplicationStatus,
+  ApplicationSubmissionState,
+  Job,
+  Resume,
+  ResumeContent,
+} from "@/lib/types";
 import { normalize } from "@/lib/stage4";
 
 export const applicationColumns = [
@@ -18,6 +25,41 @@ export function boardStatus(status: ApplicationStatus): BoardStatus {
   if (status === "Processo seletivo") return "Etapa técnica";
   return status;
 }
+
+export const SUBMISSION_LABEL: Record<ApplicationSubmissionState, string> = {
+  saved: "Salva no quadro — ainda não enviada",
+  redirected: "Redirecionado ao anúncio — envio não confirmado",
+  confirmed_manual: "Envio confirmado por você",
+  internal: "Enviada pelo Matchfy",
+};
+
+/**
+ * Estado de envio sem afirmar o que não foi confirmado. Registros antigos sem
+ * submissionState só contam como confirmados se o próprio usuário já os moveu
+ * para além de "Interessado" com data registrada no quadro.
+ */
+export function applicationSubmissionState(app: Application): ApplicationSubmissionState {
+  if (app.submissionState) return app.submissionState;
+  if (boardStatus(app.status) === "Interessado") return "saved";
+  return app.appliedAt ? "confirmed_manual" : "saved";
+}
+export function applicationSubmissionLabel(app: Application): string {
+  return SUBMISSION_LABEL[applicationSubmissionState(app)];
+}
+/** Só envio confirmado (manual ou interno) entra nas métricas de envio/resposta. */
+export function isApplicationSubmitted(app: Application): boolean {
+  const state = applicationSubmissionState(app);
+  return (
+    (state === "confirmed_manual" || state === "internal") &&
+    Boolean(app.appliedAt || app.submissionConfirmedAt)
+  );
+}
+export function isDemoJob(
+  job: Pick<Job, "isDemo" | "availabilityStatus" | "source"> | undefined | null,
+): boolean {
+  return Boolean(job && (job.isDemo || job.availabilityStatus === "demo" || job.source === "seed"));
+}
+
 export interface ChecklistItem {
   id: string;
   section: string;
@@ -70,7 +112,7 @@ export interface Strategy {
   updated_at: string;
 }
 export function applicationMetrics(apps: Application[], resumes: Resume[]) {
-  const submitted = apps.filter((a) => boardStatus(a.status) !== "Interessado" && a.appliedAt);
+  const submitted = apps.filter(isApplicationSubmitted);
   const interviews = submitted.filter(
     (a) =>
       !!a.interviewAt ||
@@ -81,7 +123,12 @@ export function applicationMetrics(apps: Application[], resumes: Resume[]) {
   );
   const responses = submitted.filter((a) => !!a.responseAt);
   const days = responses
-    .map((a) => (Date.parse(a.responseAt ?? "") - Date.parse(a.appliedAt)) / 86400000)
+    .map(
+      (a) =>
+        (Date.parse(a.responseAt ?? "") -
+          Date.parse(a.appliedAt || a.submissionConfirmedAt || "")) /
+        86400000,
+    )
     .filter((n) => Number.isFinite(n) && n >= 0);
   const resumeStats = resumes
     .map((r) => {

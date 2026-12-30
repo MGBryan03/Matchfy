@@ -46,11 +46,7 @@ export interface Education {
   current: boolean;
 }
 
-export type SkillCategory =
-  | "Hard skill"
-  | "Soft skill"
-  | "Ferramenta"
-  | "Tecnologia";
+export type SkillCategory = "Hard skill" | "Soft skill" | "Ferramenta" | "Tecnologia";
 
 export interface Skill {
   id: string;
@@ -130,7 +126,9 @@ export interface Job {
   availabilityStatus?: "active" | "expired" | "paused" | "demo" | undefined;
   duplicateSources?: { source: string; url: string }[] | undefined;
   scamRiskLevel?: "low" | "medium" | "high" | undefined;
-  scamSignals?: { code: string; severity: string; title: string; evidence: string; recommendation: string }[] | undefined;
+  scamSignals?:
+    | { code: string; severity: string; title: string; evidence: string; recommendation: string }[]
+    | undefined;
   isDemo?: boolean | undefined;
   publishedAt: string;
 }
@@ -210,6 +208,15 @@ export type ApplicationStatus =
   | "Oferta"
   | "Recusado";
 
+/**
+ * Como a candidatura saiu (ou não) do Matchfy. Nunca inferir envio:
+ * - saved: apenas salva/acompanhada no quadro;
+ * - redirected: usuário foi ao anúncio original, sem confirmação de envio;
+ * - confirmed_manual: usuário confirmou que se candidatou fora do Matchfy;
+ * - internal: envio interno confirmado por um canal próprio (não existe hoje).
+ */
+export type ApplicationSubmissionState = "saved" | "redirected" | "confirmed_manual" | "internal";
+
 export interface Application {
   id: string;
   jobId: string;
@@ -226,6 +233,10 @@ export interface Application {
   presentation?: string | undefined;
   checklist?: { id: string; section: string; text: string; done: boolean }[] | undefined;
   history?: { status: ApplicationStatus; at: string }[] | undefined;
+  submissionState?: ApplicationSubmissionState | undefined;
+  /** Quando o usuário confirmou o envio manual (ou o canal interno confirmou). */
+  submissionConfirmedAt?: string | undefined;
+  externalUrl?: string | undefined;
 }
 
 export interface AppState {

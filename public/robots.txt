@@ -1,14 +1,33 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
 User-agent: *
 Allow: /
+Allow: /vagas
+Disallow: /dashboard
+Disallow: /jobs
+Disallow: /matches
+Disallow: /resume
+Disallow: /resumes
+Disallow: /candidaturas
+Disallow: /applications
+Disallow: /profile
+Disallow: /settings
+Disallow: /admin
+Disallow: /copilot
+Disallow: /onboarding
+Disallow: /api/
+Disallow: /empresas
+Disallow: /notificacoes
+Disallow: /job-hunter
+Disallow: /job-alerts
+Disallow: /interview-simulator
+Disallow: /smart-application
+Disallow: /company-intelligence
+Disallow: /salary-intelligence
+Disallow: /career-score
+Disallow: /roadmap
+Disallow: /ats-score
+Disallow: /curriculo-inteligente
+Disallow: /import-curriculo
+Disallow: /support
+Disallow: /em-breve
+
+Sitemap: /sitemap.xml

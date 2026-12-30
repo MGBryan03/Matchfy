@@ -5,6 +5,9 @@
 import type { Json } from "@/integrations/supabase/types";
 import { resolveEffectivePlan } from "@/lib/security";
 import type { PlanCode } from "@/lib/plans";
+import { AI_CONSENT_REQUIRED_MESSAGE, isAiConsentGranted } from "@/lib/ai-privacy";
+
+export { AI_CONSENT_REQUIRED_MESSAGE };
 
 const OPERATIONAL_WINDOW_MINUTES = 5;
 const MAX_REQUESTS_PER_WINDOW: Record<string, number> = {
@@ -62,7 +65,7 @@ export async function recordAiUsage(params: {
   const inputTokens = Math.max(1, Math.ceil(params.inputChars / 4));
   const outputTokens = Math.max(0, Math.ceil(params.outputChars / 4));
   // Estimativa conservadora (USD): $0.002 / 1k input, $0.008 / 1k output
-  const estimatedCostUsd = Number(((inputTokens * 0.000002) + (outputTokens * 0.000008)).toFixed(6));
+  const estimatedCostUsd = Number((inputTokens * 0.000002 + outputTokens * 0.000008).toFixed(6));
   await supabaseAdmin.from("ai_usage_logs").insert({
     user_id: params.userId,
     endpoint: params.endpoint,
@@ -91,4 +94,27 @@ export async function recordSecurityEvent(params: {
     endpoint: params.endpoint,
     details: (params.details ?? {}) as unknown as NonNullable<Json>,
   });
+}
+/**
+ * Gate de consentimento de IA no servidor (opt-in, fail-closed).
+ * Sem registro, com erro de leitura ou consentimento falso, nega.
+ * Deve ser chamado ANTES de consumir quota ou enviar qualquer dado para IA.
+ */
+export async function requireAiConsent(
+  userId: string,
+): Promise<{ allowed: true } | { allowed: false; error: string }> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await supabaseAdmin
+      .from("user_consents")
+      .select("ai_processing_consent")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error || !isAiConsentGranted(data)) {
+      return { allowed: false, error: AI_CONSENT_REQUIRED_MESSAGE };
+    }
+    return { allowed: true };
+  } catch {
+    return { allowed: false, error: AI_CONSENT_REQUIRED_MESSAGE };
+  }
 }

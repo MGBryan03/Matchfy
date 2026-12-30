@@ -41,8 +41,8 @@ function SettingsPage() {
   const runDeleteAccount = useServerFn(deleteAccountCompletely);
 
   const [marketingEmails, setMarketingEmails] = useState(false);
-  const [productUpdates, setProductUpdates] = useState(true);
-  const [aiConsent, setAiConsent] = useState(true);
+  const [productUpdates, setProductUpdates] = useState(false);
+  const [aiConsent, setAiConsent] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -140,7 +140,11 @@ function SettingsPage() {
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label htmlFor="s-name">Nome</Label>
-            <Input id="s-name" readOnly value={`${account?.firstName ?? ""} ${account?.lastName ?? ""}`.trim()} />
+            <Input
+              id="s-name"
+              readOnly
+              value={`${account?.firstName ?? ""} ${account?.lastName ?? ""}`.trim()}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="s-email">E-mail</Label>
@@ -159,14 +163,21 @@ function SettingsPage() {
         <CardContent className="space-y-4">
           <label className="flex items-center gap-2 text-sm">
             <Checkbox checked={aiConsent} onCheckedChange={(v) => setAiConsent(Boolean(v))} />
-            Autorizo processamento de currículo e contexto por IA para análises e entrevistas
+            Autorizo (opt-in) o processamento do meu currículo e contexto por IA. Sem esta
+            autorização, os recursos de IA ficam desativados e nenhum dado é enviado para IA.
           </label>
           <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={productUpdates} onCheckedChange={(v) => setProductUpdates(Boolean(v))} />
+            <Checkbox
+              checked={productUpdates}
+              onCheckedChange={(v) => setProductUpdates(Boolean(v))}
+            />
             Receber avisos importantes sobre minha conta e recursos
           </label>
           <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={marketingEmails} onCheckedChange={(v) => setMarketingEmails(Boolean(v))} />
+            <Checkbox
+              checked={marketingEmails}
+              onCheckedChange={(v) => setMarketingEmails(Boolean(v))}
+            />
             Receber novidades e ofertas do Matchfy
           </label>
           <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -192,10 +203,18 @@ function SettingsPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-3">
-            <Button variant="outline" onClick={() => void handleExportServer()} disabled={busy !== null}>
+            <Button
+              variant="outline"
+              onClick={() => void handleExportServer()}
+              disabled={busy !== null}
+            >
               {busy === "export" ? "Exportando..." : "Exportar meus dados (LGPD)"}
             </Button>
-            <Button variant="outline" onClick={() => void handleDeleteRecords()} disabled={busy !== null}>
+            <Button
+              variant="outline"
+              onClick={() => void handleDeleteRecords()}
+              disabled={busy !== null}
+            >
               {busy === "records" ? "Apagando..." : "Apagar currículos e históricos"}
             </Button>
             <Button
@@ -220,7 +239,11 @@ function SettingsPage() {
                 placeholder="EXCLUIR"
                 className="max-w-[200px]"
               />
-              <Button variant="destructive" onClick={() => void handleDeleteAccount()} disabled={busy !== null}>
+              <Button
+                variant="destructive"
+                onClick={() => void handleDeleteAccount()}
+                disabled={busy !== null}
+              >
                 {busy === "account" ? "Excluindo..." : "Excluir minha conta"}
               </Button>
             </div>

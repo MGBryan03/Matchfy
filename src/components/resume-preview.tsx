@@ -1,147 +1,159 @@
+import { Download } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  downloadResume,
+  getTemplate,
+  resumeSections,
+  RESUME_TEMPLATES,
+  type ResumeExportFormat,
+  type ResumeTemplate,
+  type ResumeTemplateId,
+} from "@/lib/resume-export";
 import type { ResumeContent } from "@/lib/types";
 
-const EN: Record<string, string> = {"Resumo profissional": "Professional summary", "Competências": "Skills", "Experiência profissional": "Professional experience", "Formação acadêmica": "Education", "Certificações": "Certifications", "Idiomas": "Languages", "Informações adicionais": "Additional information"};
-
-function L(content: ResumeContent, label: string): string {
-  return content.language === "en" ? (EN[label] ?? label) : label;
-}
+export { RESUME_TEMPLATES };
+export type { ResumeTemplateId };
 
 /**
- * Preview do currículo em formato compatível com ATS:
- * uma coluna, texto puro, títulos claros, sem gráficos ou ícones.
+ * Preview linear (uma coluna, texto puro, títulos claros) — mesmo conteúdo e
+ * mesma ordem de seções dos arquivos exportados (PDF/DOCX/TXT/JSON).
  */
-export function ResumePreview({ content }: { content: ResumeContent }) {
-  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <section className="mt-5">
-      <h2 className="border-b border-neutral-300 pb-1 text-[11px] font-bold uppercase tracking-widest">
-        {title}
-      </h2>
-      <div className="mt-2 space-y-2 text-[13px] leading-relaxed">{children}</div>
-    </section>
-  );
-
+export function ResumePreview({
+  content,
+  template,
+}: {
+  content: ResumeContent;
+  template?: ResumeTemplate;
+}) {
+  const t = template ?? getTemplate(content.language === "en" ? "international" : "ats");
+  const sections = resumeSections(content, t);
   return (
-    <div className="resume-page mx-auto w-full max-w-[820px] rounded-lg border p-8 shadow-subtle print:border-0 print:shadow-none">
+    <div
+      className={`resume-page mx-auto w-full max-w-[820px] rounded-lg border bg-white text-neutral-900 shadow-subtle print:border-0 print:shadow-none ${
+        t.compact ? "p-6" : "p-8"
+      }`}
+    >
       <header>
-        <h1 className="text-2xl font-bold">{content.fullName || "Seu nome"}</h1>
+        <h1 className={`${t.compact ? "text-xl" : "text-2xl"} font-bold`}>
+          {content.fullName || "Seu nome"}
+        </h1>
         {content.headline && <p className="text-sm font-medium">{content.headline}</p>}
         {content.contact && <p className="mt-1 text-xs leading-relaxed">{content.contact}</p>}
       </header>
-
-      {content.summary && (
-        <Section title={L(content, "Resumo profissional")}>
-          <p>{content.summary}</p>
-        </Section>
-      )}
-
-      {content.skills.length > 0 && (
-        <Section title={L(content, "Competências")}>
-          <p>{content.skills.join(" · ")}</p>
-        </Section>
-      )}
-
-      {content.experiences.length > 0 && (
-        <Section title={L(content, "Experiência profissional")}>
-          {content.experiences.map((exp) => (
-            <div key={exp.id}>
-              <p className="font-semibold">
-                {exp.role}
-                {exp.company ? ` — ${exp.company}` : ""}
-              </p>
-              <p className="text-xs">{exp.period}</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                {exp.bullets.map((b, i) => (
-                  <li key={i}>{b}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </Section>
-      )}
-
-      {content.education.length > 0 && (
-        <Section title={L(content, "Formação acadêmica")}>
-          {content.education.map((e) => (
-            <p key={e.id}>{e.line}</p>
-          ))}
-        </Section>
-      )}
-
-      {content.certifications.length > 0 && (
-        <Section title={L(content, "Certificações")}>
-          <ul className="list-disc space-y-0.5 pl-5">
-            {content.certifications.map((c, i) => (
-              <li key={i}>{c}</li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {content.languages.length > 0 && (
-        <Section title={L(content, "Idiomas")}>
-          <p>{content.languages.join(" · ")}</p>
-        </Section>
-      )}
-
-      {content.additional && (
-        <Section title={L(content, "Informações adicionais")}>
-          <p>{content.additional}</p>
-        </Section>
-      )}
+      {sections.map((section) => (
+        <section key={section.key} className={t.compact ? "mt-4" : "mt-5"}>
+          <h2 className="border-b border-neutral-300 pb-1 text-[11px] font-bold uppercase tracking-widest">
+            {section.title}
+          </h2>
+          <div
+            className={`mt-2 space-y-2 leading-relaxed ${t.compact ? "text-[12.5px]" : "text-[13px]"}`}
+          >
+            {section.lines.map((line, i) => {
+              if (line.kind === "subhead")
+                return (
+                  <p key={i} className="pt-1 font-semibold">
+                    {line.text}
+                  </p>
+                );
+              if (line.kind === "meta")
+                return (
+                  <p key={i} className="text-xs text-neutral-600">
+                    {line.text}
+                  </p>
+                );
+              if (line.kind === "bullet")
+                return (
+                  <p key={i} className="pl-5 -indent-3">
+                    • {line.text}
+                  </p>
+                );
+              return <p key={i}>{line.text}</p>;
+            })}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
 
-/** Exporta o currículo em PDF usando a impressão do navegador. */
-export function exportResumePdf(content: ResumeContent, fileName: string) {
-  const win = window.open("", "_blank", "width=880,height=1000");
-  if (!win) return false;
-  const esc = (s: string) =>
-    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const section = (title: string, body: string) =>
-    body ? `<h2>${esc(title)}</h2>${body}` : "";
+/**
+ * Exporta PDF direto (download), com texto selecionável gerado no cliente —
+ * não abre caixa de impressão nem depende de pop-up.
+ */
+export function exportResumePdf(
+  content: ResumeContent,
+  fileName: string,
+  template?: ResumeTemplate,
+): boolean {
+  return downloadResume(content, "pdf", fileName, template);
+}
 
-  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8" />
-<title>${esc(fileName)}</title>
-<style>
-  @page { margin: 18mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 12pt; line-height: 1.45; }
-  h1 { font-size: 20pt; margin: 0; }
-  h2 { font-size: 10.5pt; text-transform: uppercase; letter-spacing: .12em; border-bottom: 1px solid #999; padding-bottom: 3px; margin: 18px 0 8px; }
-  p { margin: 0 0 6px; }
-  ul { margin: 4px 0 8px 18px; padding: 0; }
-  .meta { font-size: 9.5pt; }
-</style></head><body>
-<h1>${esc(content.fullName)}</h1>
-${content.headline ? `<p><strong>${esc(content.headline)}</strong></p>` : ""}
-${content.contact ? `<p class="meta">${esc(content.contact)}</p>` : ""}
-${section(L(content, "Resumo profissional"), content.summary ? `<p>${esc(content.summary)}</p>` : "")}
-${section(L(content, "Competências"), content.skills.length ? `<p>${esc(content.skills.join(" · "))}</p>` : "")}
-${section(
-  L(content, "Experiência profissional"),
-  content.experiences
-    .map(
-      (e) =>
-        `<p><strong>${esc(e.role)}${e.company ? ` — ${esc(e.company)}` : ""}</strong><br /><span class="meta">${esc(
-          e.period,
-        )}</span></p><ul>${e.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`,
-    )
-    .join(""),
-)}
-${section(L(content, "Formação acadêmica"), content.education.map((e) => `<p>${esc(e.line)}</p>`).join(""))}
-${section(
-  L(content, "Certificações"),
-  content.certifications.length
-    ? `<ul>${content.certifications.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`
-    : "",
-)}
-${section(L(content, "Idiomas"), content.languages.length ? `<p>${esc(content.languages.join(" · "))}</p>` : "")}
-${section(L(content, "Informações adicionais"), content.additional ? `<p>${esc(content.additional)}</p>` : "")}
-</body></html>`;
+const FORMATS: { id: ResumeExportFormat; label: string; hint: string }[] = [
+  { id: "pdf", label: "PDF", hint: "texto selecionável, direto" },
+  { id: "docx", label: "DOCX", hint: "editável no Word" },
+  { id: "txt", label: "TXT", hint: "texto puro p/ ATS" },
+  { id: "json", label: "JSON", hint: "dados estruturados" },
+];
 
-  win.document.write(html);
-  win.document.close();
-  win.focus();
-  setTimeout(() => win.print(), 350);
-  return true;
+/** Botões de exportação direta nos 4 formatos. */
+export function ResumeExportButtons({
+  content,
+  fileName,
+  template,
+}: {
+  content: ResumeContent;
+  fileName: string;
+  template?: ResumeTemplate;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Exportar currículo">
+      {FORMATS.map((f) => (
+        <Button
+          key={f.id}
+          variant={f.id === "pdf" ? "default" : "secondary"}
+          size="sm"
+          title={f.hint}
+          onClick={() => {
+            if (downloadResume(content, f.id, fileName, template)) {
+              toast.success(`Currículo exportado em ${f.label} (${f.hint}).`);
+            } else {
+              toast.error("Não foi possível exportar neste navegador.");
+            }
+          }}
+        >
+          <Download className="mr-1.5 h-4 w-4" aria-hidden />
+          {f.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/** Seletor de modelo linear (ordem/rótulos; conteúdo nunca é alterado). */
+export function ResumeTemplatePicker({
+  value,
+  onChange,
+}: {
+  value: ResumeTemplateId;
+  onChange: (id: ResumeTemplateId) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Modelo do currículo">
+      {RESUME_TEMPLATES.map((t) => (
+        <Button
+          key={t.id}
+          type="button"
+          role="radio"
+          aria-checked={value === t.id}
+          variant={value === t.id ? "default" : "outline"}
+          size="sm"
+          title={t.description}
+          onClick={() => onChange(t.id)}
+        >
+          {t.label}
+        </Button>
+      ))}
+    </div>
+  );
 }

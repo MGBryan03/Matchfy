@@ -9,12 +9,14 @@
 import type { Job, MatchResult, Profile, Resume, ResumeContent } from "../lib/types";
 import { uid } from "../lib/profile-utils";
 import { calculateMatch, estimateYears } from "./matching";
+import { extractMetrics } from "../lib/evidence";
+import { normalizeText } from "../lib/readability";
 
 function periodLabel(start: string, end: string, current: boolean): string {
   const fmt = (v: string) => {
     if (!v) return "";
     const [y, m] = v.split("-");
-    return m ? `${m}/${y}` : y ?? "";
+    return m ? `${m}/${y}` : (y ?? "");
   };
   return `${fmt(start)} — ${current ? "Atual" : fmt(end) || "—"}`;
 }
@@ -27,12 +29,162 @@ function toBullets(text: string): string[] {
 }
 
 export function extractKeywords(job: Job): string[] {
-  const set = new Set<string>([
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [
     ...job.keywords,
     ...job.requirements.filter((r) => !/\d+\s*ano/i.test(r)),
     ...job.desirableRequirements,
-  ]);
-  return Array.from(set);
+  ]) {
+    const term = raw.trim();
+    const key = normalizeText(term);
+    if (term.length < 2 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(term);
+  }
+  return out;
+}
+
+/* ------------------------------------------------- correspondência de termos
+ * Fase 20: sinônimos PT/EN + fronteira de palavra. "Java" NÃO casa com
+ * "JavaScript", "C" não casa com "C++"/"C#", "SQL" não casa dentro de
+ * "MySQL" (vira parcial via termo relacionado). Acentos são ignorados.
+ */
+export const SYNONYM_GROUPS: string[][] = [
+  ["javascript", "js", "ecmascript"],
+  ["typescript", "ts"],
+  ["node.js", "nodejs", "node"],
+  ["react", "reactjs", "react.js"],
+  ["vue", "vuejs", "vue.js"],
+  ["angular", "angularjs"],
+  ["banco de dados", "database"],
+  ["gestao de projetos", "project management", "gerenciamento de projetos"],
+  ["atendimento ao cliente", "customer service", "suporte ao cliente"],
+  ["suporte tecnico", "technical support", "help desk", "service desk"],
+  ["vendas", "sales"],
+  ["marketing digital", "digital marketing"],
+  ["recursos humanos", "human resources", "rh", "hr"],
+  ["financeiro", "finance", "financas"],
+  ["contabilidade", "accounting"],
+  ["logistica", "logistics"],
+  ["ingles", "english"],
+  ["espanhol", "spanish"],
+  ["comunicacao", "communication"],
+  ["lideranca", "leadership"],
+  ["trabalho em equipe", "teamwork", "team work"],
+  ["resolucao de problemas", "problem solving"],
+  ["gestao de tempo", "time management"],
+  ["analise de dados", "data analysis", "data analytics"],
+  ["ciencia de dados", "data science"],
+  ["aprendizado de maquina", "machine learning", "ml"],
+  ["inteligencia artificial", "artificial intelligence", "ia", "ai"],
+  ["computacao em nuvem", "cloud computing"],
+  ["testes automatizados", "automated testing", "test automation"],
+  ["controle de versao", "version control"],
+  ["metodologias ageis", "agile methodologies"],
+  ["experiencia do usuario", "user experience", "ux"],
+  ["interface do usuario", "user interface", "ui"],
+  ["planilhas", "spreadsheets"],
+  ["microsoft office", "pacote office", "office"],
+  ["gestao de estoque", "inventory management"],
+  ["contas a pagar", "accounts payable"],
+  ["contas a receber", "accounts receivable"],
+  ["folha de pagamento", "payroll"],
+  ["recrutamento", "recruiting", "recruitment"],
+  ["treinamento", "training"],
+  ["qualidade", "quality"],
+  ["seguranca da informacao", "information security", "ciberseguranca", "cybersecurity"],
+];
+
+/** Termos relacionados: contam como parcial, nunca como presença exata. */
+const RELATED: Record<string, string[]> = {
+  sql: ["mysql", "postgresql", "postgres", "sqlite", "sql server", "mariadb", "oracle"],
+  react: ["react native", "next.js", "nextjs"],
+  java: ["spring", "spring boot", "kotlin"],
+  python: ["django", "flask", "fastapi", "pandas"],
+  javascript: ["react", "vue", "angular", "node.js", "typescript"],
+  "banco de dados": ["mysql", "postgresql", "mongodb", "sql", "sqlite"],
+  excel: ["planilhas", "google sheets", "libreoffice"],
+  aws: ["amazon web services", "ec2", "s3", "lambda"],
+  azure: ["microsoft azure"],
+  gcp: ["google cloud"],
+  docker: ["containers", "kubernetes"],
+  git: ["github", "gitlab", "bitbucket"],
+};
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Regex de fronteira: plural simples permitido; letras/dígitos/+/# colados, não. */
+function boundaryRe(normalizedTerm: string): RegExp {
+  const body = escapeRe(normalizedTerm).replace(/\s+/g, "\\s+");
+  // Termos terminados em +/# (C++, C#) aceitam dígito de versão (C++17).
+  const tail = /[+#]$/.test(normalizedTerm) ? "(?![a-z+#])" : "(?:e?s)?(?![a-z0-9+#.])";
+  return new RegExp(`(?<![a-z0-9+#.])${body}${tail}`);
+}
+
+export function termInText(term: string, normalizedText: string): boolean {
+  const t = normalizeText(term);
+  if (!t) return false;
+  return boundaryRe(t).test(normalizedText);
+}
+
+/** Variantes aceitas como o mesmo termo (o próprio + sinônimos PT/EN). */
+export function termVariants(term: string): string[] {
+  const t = normalizeText(term);
+  const group = SYNONYM_GROUPS.find((g) => g.includes(t));
+  return group ? Array.from(new Set([t, ...group])) : [t];
+}
+
+export type TermStatus = "present" | "partial" | "absent";
+export interface TermMatch {
+  status: TermStatus;
+  /** Variante que casou (ex.: vaga pede "database", currículo tem "banco de dados"). */
+  matchedVariant: string | null;
+  explanation: string;
+}
+
+export function matchTerm(term: string, text: string): TermMatch {
+  const normalized = normalizeText(text);
+  for (const variant of termVariants(term)) {
+    if (termInText(variant, normalized)) {
+      return {
+        status: "present",
+        matchedVariant: variant,
+        explanation:
+          variant === normalizeText(term)
+            ? `"${term}" aparece no currículo.`
+            : `"${term}" aparece como sinônimo "${variant}".`,
+      };
+    }
+  }
+  const related = RELATED[normalizeText(term)] ?? [];
+  const relatedHit = related.find((r) => termInText(r, normalized));
+  if (relatedHit) {
+    return {
+      status: "partial",
+      matchedVariant: relatedHit,
+      explanation: `"${term}" não aparece; há termo relacionado "${relatedHit}" (conta parcial).`,
+    };
+  }
+  // Requisito em frase: parcial se ao menos metade das palavras relevantes aparece.
+  const words = normalizeText(term)
+    .split(/[^a-z0-9+#.]+/)
+    .filter((w) => w.length > 3);
+  if (words.length >= 2) {
+    const hits = words.filter((w) => termInText(w, normalized));
+    if (hits.length >= Math.ceil(words.length / 2)) {
+      return {
+        status: "partial",
+        matchedVariant: hits.join(", "),
+        explanation: `"${term}" aparece parcialmente (${hits.join(", ")}).`,
+      };
+    }
+  }
+  return {
+    status: "absent",
+    matchedVariant: null,
+    explanation: `"${term}" não aparece no currículo.`,
+  };
 }
 
 export function buildBaseResume(profile: Profile): ResumeContent {
@@ -96,18 +248,19 @@ export function generateAtsResume(
   const source = base ?? buildBaseResume(profile);
   const match = calculateMatch(profile, job);
   const keywords = extractKeywords(job);
-  const lowerKeywords = keywords.map((k) => k.toLowerCase());
+  const jobText = keywords.join(" · ");
 
-  // Prioriza competências que aparecem na vaga (sem adicionar nada novo)
+  // Prioriza competências que aparecem na vaga (sem adicionar nada novo).
+  // matchTerm evita falso positivo tipo Java dentro de JavaScript.
   const skills = [...source.skills].sort((a, b) => {
-    const av = lowerKeywords.includes(a.toLowerCase()) ? 0 : 1;
-    const bv = lowerKeywords.includes(b.toLowerCase()) ? 0 : 1;
+    const av = matchTerm(a, jobText).status === "present" ? 0 : 1;
+    const bv = matchTerm(b, jobText).status === "present" ? 0 : 1;
     return av - bv;
   });
 
   // Prioriza experiências mais aderentes
   const relevance = (text: string) =>
-    lowerKeywords.filter((k) => text.toLowerCase().includes(k)).length;
+    keywords.filter((k) => matchTerm(k, text).status !== "absent").length;
   const experiences = [...source.experiences].sort(
     (a, b) =>
       relevance(`${b.role} ${b.company} ${b.bullets.join(" ")}`) -
@@ -118,9 +271,7 @@ export function generateAtsResume(
   const owned = match.matched.filter((r) => !/\d+\s*ano/i.test(r));
   const summaryBase = source.summary?.trim();
   const summary = summaryBase
-    ? `${summaryBase}${
-        owned.length ? ` Foco atual: ${owned.slice(0, 5).join(", ")}.` : ""
-      }`
+    ? `${summaryBase}${owned.length ? ` Foco atual: ${owned.slice(0, 5).join(", ")}.` : ""}`
     : `${profile.goal.seniority ? `Profissional ${profile.goal.seniority.toLowerCase()} ` : "Profissional "}${
         profile.goal.targetRole ? `em ${profile.goal.targetRole}` : ""
       }${years ? ` com ${years} anos de experiência` : ""}${
@@ -128,11 +279,13 @@ export function generateAtsResume(
       }.`;
 
   const recommendations: string[] = [];
-  match.missing.slice(0, 4).forEach((m) =>
-    recommendations.push(
-      `Você não informou experiência com "${m}". Adicione somente se realmente possuir.`,
-    ),
-  );
+  match.missing
+    .slice(0, 4)
+    .forEach((m) =>
+      recommendations.push(
+        `Você não informou experiência com "${m}". Adicione somente se realmente possuir.`,
+      ),
+    );
   if (owned[0]) recommendations.push(`Destaque sua experiência com ${owned[0]} logo no resumo.`);
   const hasNumbers = experiences.some((e) => e.bullets.some((b) => /\d/.test(b)));
   if (!hasNumbers)
@@ -150,83 +303,203 @@ export function generateAtsResume(
   };
 }
 
+export interface AtsCategory {
+  key: string;
+  label: string;
+  score: number;
+  /** Peso na nota final (soma = 1). */
+  weight: number;
+  explanation: string;
+  evidence: string[];
+}
+
 export interface AtsAnalysis {
   total: number;
   label: string;
-  categories: { label: string; score: number }[];
+  categories: AtsCategory[];
   recommendations: string[];
+  keywords: { found: string[]; partial: string[]; missing: string[] };
+  /** true quando não há vaga de referência (dimensão de palavras-chave é interna). */
+  withoutJob: boolean;
 }
 
+const clampScore = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+
+/**
+ * Score ATS explicável (fase 20): cada dimensão mostra peso, explicação e
+ * evidências. Sem vaga, nada de nota inventada: a dimensão de palavras-chave
+ * mede aderência interna (competências citadas nas experiências/resumo).
+ */
 export function analyzeAts(content: ResumeContent, job?: Job): AtsAnalysis {
   const text = [
+    content.headline,
     content.summary,
-    content.skills.join(" "),
+    content.skills.join(" · "),
     content.experiences.map((e) => `${e.role} ${e.company} ${e.bullets.join(" ")}`).join(" "),
     content.education.map((e) => e.line).join(" "),
     content.certifications.join(" "),
     content.languages.join(" "),
     content.additional,
-  ]
-    .join(" ")
-    .toLowerCase();
+  ].join("\n");
 
   const keywords = job ? extractKeywords(job) : [];
-  const found = keywords.filter((k) => text.includes(k.toLowerCase()));
-  const keywordScore = keywords.length ? Math.round((found.length / keywords.length) * 100) : 70;
+  const matches = keywords.map((k) => ({ term: k, ...matchTerm(k, text) }));
+  const found = matches.filter((m) => m.status === "present").map((m) => m.term);
+  const partial = matches.filter((m) => m.status === "partial").map((m) => m.term);
+  const missing = matches.filter((m) => m.status === "absent").map((m) => m.term);
 
-  const bulletCount = content.experiences.reduce((acc, e) => acc + e.bullets.length, 0);
-  const experienceScore = Math.min(
-    100,
-    Math.round(
-      (content.experiences.length ? 55 : 0) + Math.min(45, bulletCount * 7),
-    ),
+  let keywordScore: number;
+  let keywordEvidence: string[];
+  let keywordExplanation: string;
+  if (job && keywords.length) {
+    keywordScore = clampScore(((found.length + partial.length * 0.5) / keywords.length) * 100);
+    keywordEvidence = matches.map((m) => m.explanation);
+    keywordExplanation = `${found.length} de ${keywords.length} termos da vaga presentes (parciais valem metade; sinônimos PT/EN contam, Java ≠ JavaScript).`;
+  } else {
+    const body = `${content.summary} ${content.experiences.flatMap((e) => e.bullets).join(" ")}`;
+    const cited = content.skills.filter((s) => matchTerm(s, body).status === "present");
+    keywordScore = content.skills.length
+      ? clampScore((cited.length / content.skills.length) * 100)
+      : 0;
+    keywordEvidence = content.skills.map(
+      (s) =>
+        `"${s}" ${cited.includes(s) ? "é citada nas experiências/resumo" : "só está na lista de competências"}.`,
+    );
+    keywordExplanation =
+      "Sem vaga de referência: mede quantas competências listadas são evidenciadas no resumo/experiências. Selecione uma vaga para medir palavras-chave reais.";
+  }
+
+  const bullets = content.experiences.flatMap((e) => e.bullets.filter((b) => b.trim()));
+  const expsWithBullets = content.experiences.filter(
+    (e) => e.bullets.filter((b) => b.trim()).length >= 2,
+  ).length;
+  const expsWithPeriod = content.experiences.filter((e) =>
+    /\d{4}|atual|present/i.test(e.period),
+  ).length;
+  const experienceScore = content.experiences.length
+    ? clampScore(
+        (expsWithBullets / content.experiences.length) * 55 +
+          (expsWithPeriod / content.experiences.length) * 25 +
+          Math.min(20, bullets.length * 2.5),
+      )
+    : 0;
+
+  const skillCount = content.skills.filter(Boolean).length;
+  const skillsScore =
+    skillCount === 0
+      ? 0
+      : skillCount <= 12
+        ? clampScore(40 + skillCount * 5)
+        : clampScore(100 - (skillCount - 12) * 3);
+
+  const hasEmail = /[\w.+-]+@[\w-]+\.[\w.]+/.test(content.contact);
+  const hasPhone = /(?:\(\d{2}\)|\d{2})[\s.-]?\d{4,5}[\s.-]?\d{4}/.test(content.contact);
+  const structureChecks: [boolean, string][] = [
+    [Boolean(content.fullName.trim()), "nome"],
+    [hasEmail, "e-mail reconhecível"],
+    [hasPhone, "telefone reconhecível"],
+    [content.summary.trim().length >= 60, "resumo com ao menos 2 frases"],
+    [content.education.length > 0, "formação"],
+    [content.languages.length > 0, "idiomas"],
+    [content.certifications.length > 0, "certificações"],
+  ];
+  const structureScore = clampScore(
+    (structureChecks.filter(([ok]) => ok).length / structureChecks.length) * 100,
   );
 
-  const skillsScore = Math.min(100, Math.round(content.skills.length * 9));
+  const quantified = bullets.filter((b) => extractMetrics(b).length > 0).length;
+  const evidenceScore = bullets.length ? clampScore((quantified / bullets.length) * 100) : 0;
 
-  let structure = 40;
-  if (content.fullName) structure += 10;
-  if (content.contact) structure += 12;
-  if (content.summary.length > 60) structure += 12;
-  if (content.education.length) structure += 10;
-  if (content.languages.length) structure += 8;
-  if (content.certifications.length) structure += 8;
-  const structureScore = Math.min(100, structure);
-
-  const quantified = content.experiences.filter((e) => e.bullets.some((b) => /\d/.test(b))).length;
-  const relevanceScore = Math.min(
-    100,
-    Math.round(
-      keywordScore * 0.6 +
-        (content.experiences.length ? (quantified / content.experiences.length) * 40 : 0),
-    ),
-  );
-
-  const categories = [
-    { label: "Palavras-chave", score: keywordScore, weight: 0.3 },
-    { label: "Experiência", score: experienceScore, weight: 0.22 },
-    { label: "Competências", score: skillsScore, weight: 0.18 },
-    { label: "Estrutura", score: structureScore, weight: 0.18 },
-    { label: "Relevância", score: relevanceScore, weight: 0.12 },
+  const categories: AtsCategory[] = [
+    {
+      key: "keywords",
+      label: job ? "Palavras-chave da vaga" : "Competências evidenciadas",
+      score: keywordScore,
+      weight: 0.3,
+      explanation: keywordExplanation,
+      evidence: keywordEvidence,
+    },
+    {
+      key: "experience",
+      label: "Experiência descrita",
+      score: experienceScore,
+      weight: 0.22,
+      explanation:
+        "Experiências com ao menos 2 bullets e período com ano são legíveis para o ATS calcular tempo e relevância.",
+      evidence: [
+        `${expsWithBullets}/${content.experiences.length} experiência(s) com 2+ bullets`,
+        `${expsWithPeriod}/${content.experiences.length} com período datado`,
+        `${bullets.length} bullet(s) no total`,
+      ],
+    },
+    {
+      key: "skills",
+      label: "Competências",
+      score: skillsScore,
+      weight: 0.18,
+      explanation:
+        "Faixa ideal de 8–12 competências reais; lista excessiva parece enchimento de palavras-chave.",
+      evidence: [`${skillCount} competência(s) listada(s)`],
+    },
+    {
+      key: "structure",
+      label: "Estrutura e contato",
+      score: structureScore,
+      weight: 0.18,
+      explanation: "Itens que o parser procura no topo e nas seções padrão.",
+      evidence: structureChecks.map(([ok, label]) => `${ok ? "✓" : "✗"} ${label}`),
+    },
+    {
+      key: "evidence",
+      label: "Resultados quantificados",
+      score: evidenceScore,
+      weight: 0.12,
+      explanation:
+        "Fração dos bullets com métrica real (%, R$, volume, prazo). Nunca invente números — confirme cada um na revisão de evidências.",
+      evidence: [`${quantified}/${bullets.length} bullet(s) com métrica`],
+    },
   ];
 
-  const total = Math.round(categories.reduce((acc, c) => acc + c.score * c.weight, 0));
+  const total = clampScore(categories.reduce((acc, c) => acc + c.score * c.weight, 0));
 
   const recommendations: string[] = [];
-  const missingKeywords = keywords.filter((k) => !found.includes(k));
-  missingKeywords.slice(0, 3).forEach((k) =>
-    recommendations.push(`Inclua a palavra-chave "${k}" caso tenha experiência real com ela.`),
-  );
-  if (content.summary.length < 60)
+  missing
+    .slice(0, 3)
+    .forEach((k) =>
+      recommendations.push(
+        `"${k}" não aparece. Inclua somente se tiver experiência real com isso.`,
+      ),
+    );
+  partial
+    .slice(0, 2)
+    .forEach((k) =>
+      recommendations.push(
+        `"${k}" aparece só parcialmente — use o termo exato da vaga onde ele já for verdade.`,
+      ),
+    );
+  if (!hasEmail || !hasPhone)
+    recommendations.push("Inclua e-mail e telefone em texto puro na linha de contato.");
+  if (content.summary.trim().length < 60)
     recommendations.push("Escreva um resumo profissional com pelo menos 2 frases objetivas.");
-  if (skillsScore < 80)
-    recommendations.push("Liste mais competências reais relevantes para a vaga.");
-  if (quantified < content.experiences.length)
-    recommendations.push("Adicione resultados quantitativos nas experiências profissionais.");
-  if (!content.contact)
-    recommendations.push("Adicione informações de contato no topo do currículo.");
+  if (skillCount < 8)
+    recommendations.push("Liste mais competências reais relevantes (meta: 8–12).");
+  if (skillCount > 16)
+    recommendations.push("Reduza a lista de competências para as mais relevantes da vaga.");
+  if (bullets.length && quantified === 0)
+    recommendations.push(
+      "Adicione resultados quantitativos reais (%, R$, prazos, volumes) que você possa comprovar.",
+    );
+  if (content.experiences.some((e) => e.bullets.filter((b) => b.trim()).length < 2))
+    recommendations.push("Descreva pelo menos 2 entregas reais por experiência.");
 
-  return { total, label: atsLabel(total), categories: categories.map(({ label, score }) => ({ label, score })), recommendations };
+  return {
+    total,
+    label: atsLabel(total),
+    categories,
+    recommendations,
+    keywords: { found, partial, missing },
+    withoutJob: !job,
+  };
 }
 
 export function atsLabel(score: number): string {
@@ -242,6 +515,7 @@ export function createResume(params: {
   job?: Job;
   companyName?: string;
   baseResumeId?: string;
+  mode?: Resume["mode"];
 }): Resume {
   const now = new Date().toISOString();
   return {
@@ -254,29 +528,8 @@ export function createResume(params: {
     atsScore: analyzeAts(params.content, params.job).total,
     content: params.content,
     status: "Rascunho",
+    ...(params.mode ? { mode: params.mode } : {}),
     createdAt: now,
     updatedAt: now,
-  };
-}
-
-/** Extração simulada de currículo importado (PDF/DOCX). */
-export async function parseImportedResume(fileName: string): Promise<{
-  fullName: string;
-  email: string;
-  phone: string;
-  summary: string;
-  skills: string[];
-  experiences: { company: string; role: string; period: string }[];
-  education: string[];
-}> {
-  await new Promise((r) => setTimeout(r, 1400));
-  return {
-    fullName: fileName.replace(/\.[^.]+$/, "").replace(/[-_]/g, " "),
-    email: "",
-    phone: "",
-    summary: "",
-    skills: [],
-    experiences: [],
-    education: [],
   };
 }

@@ -2,8 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { PlanCode } from "@/lib/plans";
+import { aggregateAiUsage, aggregateRevenueCents } from "@/lib/admin-metrics";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 
-type AdminContext = { supabase: any; userId: string };
+type AdminContext = { supabase: SupabaseClient<Database>; userId: string };
 
 async function assertAdmin(context: AdminContext): Promise<void> {
   const { data: isAdmin, error } = await context.supabase.rpc("has_role", {
@@ -58,7 +61,10 @@ export const adminListUsers = createServerFn({ method: "GET" })
     const ids = authData.users.map((u) => u.id);
     const [subs, profiles, resumes, applications, interviews] = ids.length
       ? await Promise.all([
-          admin.from("subscriptions").select("user_id, plan, billing_cycle, status, current_period_end").in("user_id", ids),
+          admin
+            .from("subscriptions")
+            .select("user_id, plan, billing_cycle, status, current_period_end")
+            .in("user_id", ids),
           admin.from("profiles").select("user_id, data").in("user_id", ids),
           admin.from("resumes").select("user_id").in("user_id", ids),
           admin.from("applications").select("user_id").in("user_id", ids),
@@ -72,7 +78,9 @@ export const adminListUsers = createServerFn({ method: "GET" })
       return map;
     };
     const subBy = new Map((subs.data ?? []).map((s) => [s.user_id, s]));
-    const profileBy = new Map((profiles.data ?? []).map((p) => [p.user_id, p.data as Record<string, unknown>]));
+    const profileBy = new Map(
+      (profiles.data ?? []).map((p) => [p.user_id, p.data as Record<string, unknown>]),
+    );
     const resumeCount = countBy(resumes.data);
     const applicationCount = countBy(applications.data);
     const interviewCount = countBy(interviews.data);
@@ -192,39 +200,74 @@ export const adminGetOverview = createServerFn({ method: "GET" })
     const admin = await adminClient();
     const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-    const [paymentsRes, aiRes, secRes, auditRes, syncRes] = await Promise.all([
-      admin.from("payments").select("amount_cents, status, paid_at").eq("status", "paid").gte("created_at", since30d),
-      admin
-        .from("ai_usage_logs")
-        .select("endpoint, input_tokens, output_tokens, estimated_cost_usd, status, created_at")
-        .gte("created_at", since30d)
-        .order("created_at", { ascending: false })
-        .limit(500),
-      admin
-        .from("security_events")
-        .select("id, event_type, severity, endpoint, details, created_at")
-        .order("created_at", { ascending: false })
-        .limit(50),
-      admin
-        .from("admin_audit_logs")
-        .select("id, admin_user_id, target_user_id, action, details, created_at")
-        .order("created_at", { ascending: false })
-        .limit(50),
-      admin.from("job_sync_state").select("paused, last_run_at, last_result, lease_expires_at").eq("id", 1).maybeSingle(),
-    ]);
+    const [paymentsRes, aiRes, secRes, auditRes, syncRes, paymentEventsRes, subsRes, reportsRes] =
+      await Promise.all([
+        admin.from("payments").select("amount_cents, status, paid_at").gte("created_at", since30d),
+        admin
+          .from("ai_usage_logs")
+          .select(
+            "endpoint, model, input_tokens, output_tokens, estimated_cost_usd, status, created_at",
+          )
+          .gte("created_at", since30d)
+          .order("created_at", { ascending: false })
+          .limit(2000),
+        admin
+          .from("security_events")
+          .select("id, event_type, severity, endpoint, details, created_at")
+          .order("created_at", { ascending: false })
+          .limit(50),
+        admin
+          .from("admin_audit_logs")
+          .select("id, admin_user_id, target_user_id, action, details, created_at")
+          .order("created_at", { ascending: false })
+          .limit(50),
+        admin
+          .from("job_sync_state")
+          .select("paused, last_run_at, last_result, lease_expires_at")
+          .eq("id", 1)
+          .maybeSingle(),
+        admin
+          .from("payment_events")
+          .select("event_type, status, processed_at")
+          .order("processed_at", { ascending: false })
+          .limit(50),
+        admin.from("subscriptions").select("plan, status"),
+        admin
+          .from("feedback")
+          .select("id, subject, created_at")
+          .eq("type", "job_report")
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ]);
 
-    const aiRows = aiRes.data ?? [];
-    const aiCalls = aiRows.length;
-    const aiErrors = aiRows.filter((r) => r.status === "error").length;
-    const aiCostUsd = aiRows.reduce((sum, r) => sum + Number(r.estimated_cost_usd ?? 0), 0);
-    const confirmedRevenueCents = (paymentsRes.data ?? []).reduce((sum, p) => sum + (p.amount_cents ?? 0), 0);
+    // Somente dados reais registrados; sem linhas, métricas ficam vazias
+    // (hasData=false) e a UI mostra estado vazio em vez de número inventado.
+    const ai = aggregateAiUsage(aiRes.data ?? []);
+    const confirmedRevenueCents = aggregateRevenueCents(paymentsRes.data ?? []);
+    const subscriptionCounts: Record<string, number> = {};
+    for (const sub of subsRes.data ?? []) {
+      const key = `${sub.plan}:${sub.status}`;
+      subscriptionCounts[key] = (subscriptionCounts[key] ?? 0) + 1;
+    }
 
     return {
-      stripeConfigured: Boolean(process.env["STRIPE_SECRET_KEY"] && process.env["STRIPE_WEBHOOK_SECRET"]),
+      stripeConfigured: Boolean(
+        process.env["STRIPE_SECRET_KEY"] && process.env["STRIPE_WEBHOOK_SECRET"],
+      ),
       confirmedRevenueCents,
-      aiCalls30d: aiCalls,
-      aiErrors30d: aiErrors,
-      aiCostUsd30d: Number(aiCostUsd.toFixed(4)),
+      paymentsCount30d: (paymentsRes.data ?? []).filter((p) => p.status === "paid").length,
+      aiHasData: ai.hasData,
+      aiCalls30d: ai.calls,
+      aiErrors30d: ai.errors,
+      aiErrorRatePercent: ai.errorRatePercent,
+      aiInputTokens30d: ai.inputTokens,
+      aiOutputTokens30d: ai.outputTokens,
+      aiCostUsd30d: ai.costUsd,
+      aiByEndpoint: ai.byEndpoint,
+      aiByDay: ai.byDay,
+      paymentEvents: paymentEventsRes.data ?? [],
+      subscriptionCounts,
+      jobReports: reportsRes.data ?? [],
       securityEvents: secRes.data ?? [],
       auditLogs: auditRes.data ?? [],
       jobSync: syncRes.data ?? null,
@@ -237,7 +280,10 @@ export const adminToggleJobSync = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context as AdminContext);
     const admin = await adminClient();
-    const { error } = await admin.from("job_sync_state").update({ paused: data.paused }).eq("id", 1);
+    const { error } = await admin
+      .from("job_sync_state")
+      .update({ paused: data.paused })
+      .eq("id", 1);
     if (error) throw new Error("Não foi possível atualizar o estado da sincronização.");
     await admin.from("admin_audit_logs").insert({
       admin_user_id: context.userId,

@@ -16,7 +16,10 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PlanosRouteImport } from './routes/planos'
 import { Route as PrivacidadeRouteImport } from './routes/privacidade'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TermosRouteImport } from './routes/termos'
 import { Route as AppAdminRouteImport } from './routes/_app.admin'
 import { Route as AppApplicationsRouteImport } from './routes/_app.applications'
@@ -27,11 +30,13 @@ import { Route as AppCompanyIntelligenceRouteImport } from './routes/_app.compan
 import { Route as AppCopilotRouteImport } from './routes/_app.copilot'
 import { Route as AppCurriculoInteligenteRouteImport } from './routes/_app.curriculo-inteligente'
 import { Route as AppDashboardRouteImport } from './routes/_app.dashboard'
+import { Route as AppEmpresasRouteImport } from './routes/_app.empresas'
 import { Route as AppImportCurriculoRouteImport } from './routes/_app.import-curriculo'
 import { Route as AppInterviewSimulatorRouteImport } from './routes/_app.interview-simulator'
 import { Route as AppJobAlertsRouteImport } from './routes/_app.job-alerts'
 import { Route as AppJobHunterRouteImport } from './routes/_app.job-hunter'
 import { Route as AppMatchesRouteImport } from './routes/_app.matches'
+import { Route as AppNotificacoesRouteImport } from './routes/_app.notificacoes'
 import { Route as AppProfileRouteImport } from './routes/_app.profile'
 import { Route as AppResumesRouteImport } from './routes/_app.resumes'
 import { Route as AppRoadmapRouteImport } from './routes/_app.roadmap'
@@ -40,6 +45,9 @@ import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as AppSmartApplicationRouteImport } from './routes/_app.smart-application'
 import { Route as AppSupportRouteImport } from './routes/_app.support'
 import { Route as ApiCopilotRouteImport } from './routes/api/copilot'
+import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as VagasIndexRouteImport } from './routes/vagas.index'
+import { Route as VagasSlugRouteImport } from './routes/vagas.$slug'
 import { Route as AppCopilotIndexRouteImport } from './routes/_app.copilot.index'
 import { Route as AppCopilotThreadIdRouteImport } from './routes/_app.copilot.$threadId'
 import { Route as AppEmBreveSlugRouteImport } from './routes/_app.em-breve.$slug'
@@ -86,9 +94,24 @@ const PrivacidadeRoute = PrivacidadeRouteImport.update({
   path: '/privacidade',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermosRoute = TermosRouteImport.update({
@@ -141,6 +164,11 @@ const AppDashboardRoute = AppDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AppRoute,
 } as any)
+const AppEmpresasRoute = AppEmpresasRouteImport.update({
+  id: '/empresas',
+  path: '/empresas',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppImportCurriculoRoute = AppImportCurriculoRouteImport.update({
   id: '/import-curriculo',
   path: '/import-curriculo',
@@ -164,6 +192,11 @@ const AppJobHunterRoute = AppJobHunterRouteImport.update({
 const AppMatchesRoute = AppMatchesRouteImport.update({
   id: '/matches',
   path: '/matches',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppNotificacoesRoute = AppNotificacoesRouteImport.update({
+  id: '/notificacoes',
+  path: '/notificacoes',
   getParentRoute: () => AppRoute,
 } as any)
 const AppProfileRoute = AppProfileRouteImport.update({
@@ -204,6 +237,21 @@ const AppSupportRoute = AppSupportRouteImport.update({
 const ApiCopilotRoute = ApiCopilotRouteImport.update({
   id: '/api/copilot',
   path: '/api/copilot',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiHealthRoute = ApiHealthRouteImport.update({
+  id: '/api/health',
+  path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VagasIndexRoute = VagasIndexRouteImport.update({
+  id: '/vagas/',
+  path: '/vagas/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VagasSlugRoute = VagasSlugRouteImport.update({
+  id: '/vagas/$slug',
+  path: '/vagas/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppCopilotIndexRoute = AppCopilotIndexRouteImport.update({
@@ -269,7 +317,10 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof OnboardingRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/signup': typeof SignupRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/termos': typeof TermosRoute
   '/admin': typeof AppAdminRoute
   '/applications': typeof AppApplicationsRoute
@@ -280,11 +331,13 @@ export interface FileRoutesByFullPath {
   '/copilot': typeof AppCopilotRouteWithChildren
   '/curriculo-inteligente': typeof AppCurriculoInteligenteRoute
   '/dashboard': typeof AppDashboardRoute
+  '/empresas': typeof AppEmpresasRoute
   '/import-curriculo': typeof AppImportCurriculoRoute
   '/interview-simulator': typeof AppInterviewSimulatorRoute
   '/job-alerts': typeof AppJobAlertsRoute
   '/job-hunter': typeof AppJobHunterRoute
   '/matches': typeof AppMatchesRoute
+  '/notificacoes': typeof AppNotificacoesRoute
   '/profile': typeof AppProfileRoute
   '/resumes': typeof AppResumesRoute
   '/roadmap': typeof AppRoadmapRoute
@@ -293,6 +346,9 @@ export interface FileRoutesByFullPath {
   '/smart-application': typeof AppSmartApplicationRoute
   '/support': typeof AppSupportRoute
   '/api/copilot': typeof ApiCopilotRoute
+  '/api/health': typeof ApiHealthRoute
+  '/vagas/$slug': typeof VagasSlugRoute
+  '/vagas/': typeof VagasIndexRoute
   '/copilot/$threadId': typeof AppCopilotThreadIdRoute
   '/em-breve/$slug': typeof AppEmBreveSlugRoute
   '/jobs/$jobId': typeof AppJobsJobIdRoute
@@ -312,7 +368,10 @@ export interface FileRoutesByTo {
   '/onboarding': typeof OnboardingRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/signup': typeof SignupRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/termos': typeof TermosRoute
   '/admin': typeof AppAdminRoute
   '/applications': typeof AppApplicationsRoute
@@ -322,11 +381,13 @@ export interface FileRoutesByTo {
   '/company-intelligence': typeof AppCompanyIntelligenceRoute
   '/curriculo-inteligente': typeof AppCurriculoInteligenteRoute
   '/dashboard': typeof AppDashboardRoute
+  '/empresas': typeof AppEmpresasRoute
   '/import-curriculo': typeof AppImportCurriculoRoute
   '/interview-simulator': typeof AppInterviewSimulatorRoute
   '/job-alerts': typeof AppJobAlertsRoute
   '/job-hunter': typeof AppJobHunterRoute
   '/matches': typeof AppMatchesRoute
+  '/notificacoes': typeof AppNotificacoesRoute
   '/profile': typeof AppProfileRoute
   '/resumes': typeof AppResumesRoute
   '/roadmap': typeof AppRoadmapRoute
@@ -335,6 +396,9 @@ export interface FileRoutesByTo {
   '/smart-application': typeof AppSmartApplicationRoute
   '/support': typeof AppSupportRoute
   '/api/copilot': typeof ApiCopilotRoute
+  '/api/health': typeof ApiHealthRoute
+  '/vagas/$slug': typeof VagasSlugRoute
+  '/vagas': typeof VagasIndexRoute
   '/copilot/$threadId': typeof AppCopilotThreadIdRoute
   '/em-breve/$slug': typeof AppEmBreveSlugRoute
   '/jobs/$jobId': typeof AppJobsJobIdRoute
@@ -356,7 +420,10 @@ export interface FileRoutesById {
   '/onboarding': typeof OnboardingRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/signup': typeof SignupRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/termos': typeof TermosRoute
   '/_app/admin': typeof AppAdminRoute
   '/_app/applications': typeof AppApplicationsRoute
@@ -367,11 +434,13 @@ export interface FileRoutesById {
   '/_app/copilot': typeof AppCopilotRouteWithChildren
   '/_app/curriculo-inteligente': typeof AppCurriculoInteligenteRoute
   '/_app/dashboard': typeof AppDashboardRoute
+  '/_app/empresas': typeof AppEmpresasRoute
   '/_app/import-curriculo': typeof AppImportCurriculoRoute
   '/_app/interview-simulator': typeof AppInterviewSimulatorRoute
   '/_app/job-alerts': typeof AppJobAlertsRoute
   '/_app/job-hunter': typeof AppJobHunterRoute
   '/_app/matches': typeof AppMatchesRoute
+  '/_app/notificacoes': typeof AppNotificacoesRoute
   '/_app/profile': typeof AppProfileRoute
   '/_app/resumes': typeof AppResumesRoute
   '/_app/roadmap': typeof AppRoadmapRoute
@@ -380,6 +449,9 @@ export interface FileRoutesById {
   '/_app/smart-application': typeof AppSmartApplicationRoute
   '/_app/support': typeof AppSupportRoute
   '/api/copilot': typeof ApiCopilotRoute
+  '/api/health': typeof ApiHealthRoute
+  '/vagas/$slug': typeof VagasSlugRoute
+  '/vagas/': typeof VagasIndexRoute
   '/_app/copilot/$threadId': typeof AppCopilotThreadIdRoute
   '/_app/em-breve/$slug': typeof AppEmBreveSlugRoute
   '/_app/jobs/$jobId': typeof AppJobsJobIdRoute
@@ -401,7 +473,10 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/planos'
     | '/privacidade'
+    | '/reset-password'
+    | '/robots.txt'
     | '/signup'
+    | '/sitemap.xml'
     | '/termos'
     | '/admin'
     | '/applications'
@@ -412,11 +487,13 @@ export interface FileRouteTypes {
     | '/copilot'
     | '/curriculo-inteligente'
     | '/dashboard'
+    | '/empresas'
     | '/import-curriculo'
     | '/interview-simulator'
     | '/job-alerts'
     | '/job-hunter'
     | '/matches'
+    | '/notificacoes'
     | '/profile'
     | '/resumes'
     | '/roadmap'
@@ -425,6 +502,9 @@ export interface FileRouteTypes {
     | '/smart-application'
     | '/support'
     | '/api/copilot'
+    | '/api/health'
+    | '/vagas/$slug'
+    | '/vagas/'
     | '/copilot/$threadId'
     | '/em-breve/$slug'
     | '/jobs/$jobId'
@@ -444,7 +524,10 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/planos'
     | '/privacidade'
+    | '/reset-password'
+    | '/robots.txt'
     | '/signup'
+    | '/sitemap.xml'
     | '/termos'
     | '/admin'
     | '/applications'
@@ -454,11 +537,13 @@ export interface FileRouteTypes {
     | '/company-intelligence'
     | '/curriculo-inteligente'
     | '/dashboard'
+    | '/empresas'
     | '/import-curriculo'
     | '/interview-simulator'
     | '/job-alerts'
     | '/job-hunter'
     | '/matches'
+    | '/notificacoes'
     | '/profile'
     | '/resumes'
     | '/roadmap'
@@ -467,6 +552,9 @@ export interface FileRouteTypes {
     | '/smart-application'
     | '/support'
     | '/api/copilot'
+    | '/api/health'
+    | '/vagas/$slug'
+    | '/vagas'
     | '/copilot/$threadId'
     | '/em-breve/$slug'
     | '/jobs/$jobId'
@@ -487,7 +575,10 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/planos'
     | '/privacidade'
+    | '/reset-password'
+    | '/robots.txt'
     | '/signup'
+    | '/sitemap.xml'
     | '/termos'
     | '/_app/admin'
     | '/_app/applications'
@@ -498,11 +589,13 @@ export interface FileRouteTypes {
     | '/_app/copilot'
     | '/_app/curriculo-inteligente'
     | '/_app/dashboard'
+    | '/_app/empresas'
     | '/_app/import-curriculo'
     | '/_app/interview-simulator'
     | '/_app/job-alerts'
     | '/_app/job-hunter'
     | '/_app/matches'
+    | '/_app/notificacoes'
     | '/_app/profile'
     | '/_app/resumes'
     | '/_app/roadmap'
@@ -511,6 +604,9 @@ export interface FileRouteTypes {
     | '/_app/smart-application'
     | '/_app/support'
     | '/api/copilot'
+    | '/api/health'
+    | '/vagas/$slug'
+    | '/vagas/'
     | '/_app/copilot/$threadId'
     | '/_app/em-breve/$slug'
     | '/_app/jobs/$jobId'
@@ -532,9 +628,15 @@ export interface RootRouteChildren {
   OnboardingRoute: typeof OnboardingRoute
   PlanosRoute: typeof PlanosRoute
   PrivacidadeRoute: typeof PrivacidadeRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   SignupRoute: typeof SignupRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TermosRoute: typeof TermosRoute
   ApiCopilotRoute: typeof ApiCopilotRoute
+  ApiHealthRoute: typeof ApiHealthRoute
+  VagasSlugRoute: typeof VagasSlugRoute
+  VagasIndexRoute: typeof VagasIndexRoute
   ApiPublicCronSyncJobsRoute: typeof ApiPublicCronSyncJobsRoute
   ApiPublicWebhooksStripeRoute: typeof ApiPublicWebhooksStripeRoute
 }
@@ -590,11 +692,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivacidadeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/signup': {
       id: '/signup'
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/termos': {
@@ -667,6 +790,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/empresas': {
+      id: '/_app/empresas'
+      path: '/empresas'
+      fullPath: '/empresas'
+      preLoaderRoute: typeof AppEmpresasRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/import-curriculo': {
       id: '/_app/import-curriculo'
       path: '/import-curriculo'
@@ -700,6 +830,13 @@ declare module '@tanstack/react-router' {
       path: '/matches'
       fullPath: '/matches'
       preLoaderRoute: typeof AppMatchesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/notificacoes': {
+      id: '/_app/notificacoes'
+      path: '/notificacoes'
+      fullPath: '/notificacoes'
+      preLoaderRoute: typeof AppNotificacoesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/profile': {
@@ -756,6 +893,27 @@ declare module '@tanstack/react-router' {
       path: '/api/copilot'
       fullPath: '/api/copilot'
       preLoaderRoute: typeof ApiCopilotRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/health': {
+      id: '/api/health'
+      path: '/api/health'
+      fullPath: '/api/health'
+      preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vagas/': {
+      id: '/vagas/'
+      path: '/vagas'
+      fullPath: '/vagas/'
+      preLoaderRoute: typeof VagasIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vagas/$slug': {
+      id: '/vagas/$slug'
+      path: '/vagas/$slug'
+      fullPath: '/vagas/$slug'
+      preLoaderRoute: typeof VagasSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/copilot/': {
@@ -862,11 +1020,13 @@ interface AppRouteChildren {
   AppCopilotRoute: typeof AppCopilotRouteWithChildren
   AppCurriculoInteligenteRoute: typeof AppCurriculoInteligenteRoute
   AppDashboardRoute: typeof AppDashboardRoute
+  AppEmpresasRoute: typeof AppEmpresasRoute
   AppImportCurriculoRoute: typeof AppImportCurriculoRoute
   AppInterviewSimulatorRoute: typeof AppInterviewSimulatorRoute
   AppJobAlertsRoute: typeof AppJobAlertsRoute
   AppJobHunterRoute: typeof AppJobHunterRoute
   AppMatchesRoute: typeof AppMatchesRoute
+  AppNotificacoesRoute: typeof AppNotificacoesRoute
   AppProfileRoute: typeof AppProfileRoute
   AppResumesRoute: typeof AppResumesRoute
   AppRoadmapRoute: typeof AppRoadmapRoute
@@ -893,11 +1053,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppCopilotRoute: AppCopilotRouteWithChildren,
   AppCurriculoInteligenteRoute: AppCurriculoInteligenteRoute,
   AppDashboardRoute: AppDashboardRoute,
+  AppEmpresasRoute: AppEmpresasRoute,
   AppImportCurriculoRoute: AppImportCurriculoRoute,
   AppInterviewSimulatorRoute: AppInterviewSimulatorRoute,
   AppJobAlertsRoute: AppJobAlertsRoute,
   AppJobHunterRoute: AppJobHunterRoute,
   AppMatchesRoute: AppMatchesRoute,
+  AppNotificacoesRoute: AppNotificacoesRoute,
   AppProfileRoute: AppProfileRoute,
   AppResumesRoute: AppResumesRoute,
   AppRoadmapRoute: AppRoadmapRoute,
@@ -924,9 +1086,15 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingRoute: OnboardingRoute,
   PlanosRoute: PlanosRoute,
   PrivacidadeRoute: PrivacidadeRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   SignupRoute: SignupRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   TermosRoute: TermosRoute,
   ApiCopilotRoute: ApiCopilotRoute,
+  ApiHealthRoute: ApiHealthRoute,
+  VagasSlugRoute: VagasSlugRoute,
+  VagasIndexRoute: VagasIndexRoute,
   ApiPublicCronSyncJobsRoute: ApiPublicCronSyncJobsRoute,
   ApiPublicWebhooksStripeRoute: ApiPublicWebhooksStripeRoute,
 }

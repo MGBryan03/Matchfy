@@ -5,12 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { MatchScore } from "@/components/match-score";
 import { useJobsData } from "@/lib/jobs";
-import type { Job } from "@/lib/types";
+import type { Company, Job } from "@/lib/types";
+import { isDemoJob } from "@/lib/stage5";
 
 function salaryLabel(job: Job) {
   if (!job.salaryMin && !job.salaryMax) return "A combinar";
   const fmt = (v?: number) =>
-    v ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }) : "";
+    v
+      ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })
+      : "";
   return `${fmt(job.salaryMin)} – ${fmt(job.salaryMax)}`;
 }
 
@@ -24,9 +27,17 @@ export function relativeDate(iso: string) {
   return `Publicada há ${days} dias`;
 }
 
-export function JobCard({ job, score }: { job: Job; score: number }) {
+export function JobCard({
+  job,
+  score,
+  company: companyProp,
+}: {
+  job: Job;
+  score: number;
+  company?: Company;
+}) {
   const { getCompany } = useJobsData();
-  const company = getCompany(job.companyId);
+  const company = companyProp ?? getCompany(job.companyId);
 
   return (
     <Card className="card-hover">
@@ -49,6 +60,7 @@ export function JobCard({ job, score }: { job: Job; score: number }) {
                 <MapPin className="h-3 w-3" aria-hidden />
                 {job.location}
               </Badge>
+              {isDemoJob(job) && <Badge variant="destructive">Demo — não é uma vaga real</Badge>}
               <Badge variant="secondary">{job.workModel}</Badge>
               <Badge variant="secondary">{job.seniority}</Badge>
               <Badge variant="outline" className="gap-1">

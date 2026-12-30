@@ -16,7 +16,6 @@ import {
   Link2,
   LogOut,
   Map,
-
   Mic,
   Radar,
   ScanSearch,
@@ -66,6 +65,7 @@ const ai: Item[] = [
   { title: "Job Hunter AI", url: "/job-hunter", icon: Radar },
   { title: "Interview Simulator", url: "/interview-simulator", icon: Mic },
   { title: "Alertas de vagas", url: "/job-alerts", icon: Bell },
+  { title: "Notificações", url: "/notificacoes", icon: Bell },
   { title: "Matchfy Copilot", url: "/copilot", icon: Bot },
   { title: "Career Score", url: "/career-score", icon: Gauge },
   { title: "Career Roadmap", url: "/roadmap", icon: Map },
@@ -81,6 +81,7 @@ const account: Item[] = [
   { title: "Planos", url: "/planos", icon: Crown },
   { title: "Meu Perfil", url: "/profile", icon: User },
   { title: "Suporte", url: "/support", icon: LifeBuoy },
+  { title: "Portal da empresa", url: "/empresas", icon: Building2 },
   { title: "Configurações", url: "/settings", icon: Settings },
 ];
 
@@ -162,7 +163,9 @@ export function AppSidebar() {
                   </AvatarFallback>
                 </Avatar>
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate">{acc ? `${acc.firstName} ${acc.lastName}` : "Visitante"}</span>
+                  <span className="truncate">
+                    {acc ? `${acc.firstName} ${acc.lastName}` : "Visitante"}
+                  </span>
                   <span className="text-xs text-muted-foreground">
                     Plano {PLANS[subscription.plan].name}
                   </span>
@@ -181,4 +184,3 @@ export function AppSidebar() {
     </Sidebar>
   );
 }
-

@@ -142,14 +142,14 @@ export const PLANS: Record<PlanCode, PlanDef> = {
     name: "Pro",
     tier: 2,
     tagline: "Experiência completa",
-    description: "Uso ilimitado das funcionalidades principais e inteligência de mercado.",
+    description: "Limites mensais ampliados (uso justo) e inteligência de mercado.",
     priceMonthlyCents: 5990,
     priceYearlyCents: 59990,
     badge: "EXPERIÊNCIA COMPLETA",
-    limits: { analyses: -1, resumes: -1, interviews: -1, copilot_messages: -1 },
+    limits: { analyses: 2000, resumes: 100, interviews: 200, copilot_messages: 3000 },
     highlights: [
       "Tudo do Premium",
-      "Análises, currículos e simulações ilimitadas",
+      "Até 2.000 análises, 100 currículos, 200 simulações e 3.000 mensagens do Copilot por mês",
       "Company Intelligence",
       "Salary Intelligence",
       "Smart Application",
@@ -180,8 +180,9 @@ export function limitFor(plan: PlanCode, key: LimitKey): number {
   return PLANS[plan]?.limits[key] ?? 0;
 }
 
-export function isUnlimited(value: number): boolean {
-  return value < 0;
+/** Todos os planos têm limites finitos; mantido só por compatibilidade de chamadas antigas. */
+export function isUnlimited(_value: number): boolean {
+  return false;
 }
 
 export function formatBRL(cents: number): string {

@@ -4,7 +4,7 @@
  * Nunca inventa experiências, empresas, skills, diplomas ou certificações.
  */
 import type { Job, ResumeContent } from "@/lib/types";
-import { extractKeywords } from "./ats";
+import { extractKeywords, matchTerm, termInText } from "./ats";
 
 export type KeywordStatus = "present" | "partial" | "absent";
 export type Impact = "Alto" | "Médio" | "Baixo";
@@ -135,11 +135,8 @@ function tokens(term: string): string[] {
 }
 
 function classify(term: string, text: string): KeywordStatus {
-  const t = norm(term);
-  if (text.includes(t)) return "present";
-  const parts = tokens(term);
-  if (parts.length && parts.some((p) => text.includes(p))) return "partial";
-  return "absent";
+  // Fronteira de palavra + sinônimos PT/EN: Java não casa em JavaScript.
+  return matchTerm(term, text).status;
 }
 
 function pct(n: number): number {
@@ -159,7 +156,7 @@ function bestExperience(content: ResumeContent, term: string) {
   let bestHits = -1;
   for (const exp of content.experiences) {
     const text = norm(`${exp.role} ${exp.bullets.join(" ")}`);
-    const hits = parts.filter((p) => text.includes(p)).length;
+    const hits = parts.filter((p) => termInText(p, text)).length;
     if (hits > bestHits) {
       best = exp;
       bestHits = hits;
@@ -176,7 +173,8 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
 
   const allKeywords = extractKeywords(job).filter((k) => k.trim().length > 1);
   const softTerms = new Set(SOFT_SKILLS.map(norm));
-  const isSoft = (k: string) => softTerms.has(norm(k)) || SOFT_SKILLS.some((s) => norm(k).includes(norm(s)));
+  const isSoft = (k: string) =>
+    softTerms.has(norm(k)) || SOFT_SKILLS.some((s) => termInText(s, norm(k)));
 
   const keywords: KeywordInsight[] = allKeywords.map((term) => {
     const status = classify(term, text);
@@ -204,16 +202,18 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
       100
     : 70;
 
-  const jobSoft = SOFT_SKILLS.filter((s) => jText.includes(norm(s)));
+  const jobSoft = SOFT_SKILLS.filter((s) => termInText(s, jText));
   const uniqueJobSoft = Array.from(new Set(jobSoft.map(norm)));
-  const softFound = uniqueJobSoft.filter((s) => text.includes(s));
+  const softFound = uniqueJobSoft.filter((s) => termInText(s, text));
   const softScore = uniqueJobSoft.length ? (softFound.length / uniqueJobSoft.length) * 100 : 75;
 
   const bullets = content.experiences.reduce((a, e) => a + e.bullets.length, 0);
-  const quantified = content.experiences.flatMap((e) => e.bullets).filter((b) => /\d/.test(b)).length;
+  const quantified = content.experiences
+    .flatMap((e) => e.bullets)
+    .filter((b) => /\d/.test(b)).length;
   const yearsInResume = content.experiences.reduce((acc, e) => {
     const years = e.period.match(/(19|20)\d{2}/g)?.map(Number) ?? [];
-    const end = /atual/i.test(e.period) ? new Date().getFullYear() : years[1] ?? years[0];
+    const end = /atual/i.test(e.period) ? new Date().getFullYear() : (years[1] ?? years[0]);
     return acc + (years[0] && end ? Math.max(0, end - years[0]) : 0);
   }, 0);
   const yearsFit = job.minYears ? Math.min(1, yearsInResume / job.minYears) : 1;
@@ -221,7 +221,9 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
     ? yearsFit * 60 + Math.min(25, bullets * 4) + Math.min(15, quantified * 5)
     : 0;
 
-  const needsDegree = /superior|gradua|bacharel|licenciatura|tecnolog|pos-gradua|mba|mestrado/.test(jText);
+  const needsDegree = /superior|gradua|bacharel|licenciatura|tecnolog|pos-gradua|mba|mestrado/.test(
+    jText,
+  );
   const eduScore = content.education.length
     ? needsDegree
       ? /superior|gradua|bacharel|licenciatura|tecnolog|pos|mba|mestrado/.test(
@@ -244,8 +246,10 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
   const jobTier = SENIORITY_TIERS[job.seniority] ?? 2;
   const roleText = `${content.headline} ${content.experiences.map((e) => e.role).join(" ")}`;
   let resumeTier = -1;
-  for (const [re, tier] of SENIORITY_WORDS) if (re.test(roleText)) resumeTier = Math.max(resumeTier, tier);
-  if (resumeTier < 0) resumeTier = yearsInResume >= 6 ? 3 : yearsInResume >= 3 ? 2 : yearsInResume >= 1 ? 1 : 0;
+  for (const [re, tier] of SENIORITY_WORDS)
+    if (re.test(roleText)) resumeTier = Math.max(resumeTier, tier);
+  if (resumeTier < 0)
+    resumeTier = yearsInResume >= 6 ? 3 : yearsInResume >= 3 ? 2 : yearsInResume >= 1 ? 1 : 0;
   const seniorityScore = 100 - Math.min(100, Math.abs(jobTier - resumeTier) * 30);
 
   let ats = 30;
@@ -255,19 +259,66 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
   if (content.skills.length >= 5) ats += 10;
   if (content.experiences.length) ats += 10;
   if (content.education.length) ats += 8;
-  const longBullets = content.experiences.flatMap((e) => e.bullets).filter((b) => b.length > 260).length;
+  const longBullets = content.experiences
+    .flatMap((e) => e.bullets)
+    .filter((b) => b.length > 260).length;
   ats -= longBullets * 4;
   if (content.experiences.some((e) => !e.period || e.period.includes("—  —"))) ats -= 5;
   const atsScore = pct(ats + 5);
 
   const categories: (AdvancedCategory & { weight: number })[] = [
-    { key: "hard", label: "Hard Skills", score: pct(hardScore), weight: 0.22, explanation: "Competências técnicas exigidas pela vaga que aparecem no seu currículo." },
-    { key: "soft", label: "Soft Skills", score: pct(softScore), weight: 0.08, explanation: "Habilidades comportamentais citadas na vaga e evidenciadas no currículo." },
-    { key: "exp", label: "Experiência", score: pct(expScore), weight: 0.2, explanation: `Tempo de experiência (${yearsInResume} ano(s) identificados${job.minYears ? ` / ${job.minYears} pedidos` : ""}), detalhamento e resultados.` },
-    { key: "edu", label: "Formação", score: pct(eduScore), weight: 0.1, explanation: needsDegree ? "A vaga menciona formação específica." : "A vaga não exige formação específica." },
-    { key: "kw", label: "Palavras-chave", score: pct(keywordScore), weight: 0.2, explanation: "Termos da vaga presentes exatamente ou parcialmente no currículo." },
-    { key: "sen", label: "Senioridade", score: pct(seniorityScore), weight: 0.1, explanation: `Vaga ${job.seniority}; seu histórico indica nível ${Object.keys(SENIORITY_TIERS).find((k) => SENIORITY_TIERS[k] === resumeTier) ?? "—"}.` },
-    { key: "ats", label: "Compatibilidade ATS", score: atsScore, weight: 0.1, explanation: "Estrutura, seções e legibilidade para sistemas de triagem." },
+    {
+      key: "hard",
+      label: "Hard Skills",
+      score: pct(hardScore),
+      weight: 0.22,
+      explanation: "Competências técnicas exigidas pela vaga que aparecem no seu currículo.",
+    },
+    {
+      key: "soft",
+      label: "Soft Skills",
+      score: pct(softScore),
+      weight: 0.08,
+      explanation: "Habilidades comportamentais citadas na vaga e evidenciadas no currículo.",
+    },
+    {
+      key: "exp",
+      label: "Experiência",
+      score: pct(expScore),
+      weight: 0.2,
+      explanation: `Tempo de experiência (${yearsInResume} ano(s) identificados${job.minYears ? ` / ${job.minYears} pedidos` : ""}), detalhamento e resultados.`,
+    },
+    {
+      key: "edu",
+      label: "Formação",
+      score: pct(eduScore),
+      weight: 0.1,
+      explanation: needsDegree
+        ? "A vaga menciona formação específica."
+        : "A vaga não exige formação específica.",
+    },
+    {
+      key: "kw",
+      label: "Palavras-chave",
+      score: pct(keywordScore),
+      weight: 0.2,
+      explanation:
+        "Termos da vaga presentes (sinônimos PT/EN contam; Java ≠ JavaScript) ou parciais no currículo.",
+    },
+    {
+      key: "sen",
+      label: "Senioridade",
+      score: pct(seniorityScore),
+      weight: 0.1,
+      explanation: `Vaga ${job.seniority}; seu histórico indica nível ${Object.keys(SENIORITY_TIERS).find((k) => SENIORITY_TIERS[k] === resumeTier) ?? "—"}.`,
+    },
+    {
+      key: "ats",
+      label: "Compatibilidade ATS",
+      score: atsScore,
+      weight: 0.1,
+      explanation: "Estrutura, seções e legibilidade para sistemas de triagem.",
+    },
   ];
   const total = pct(categories.reduce((a, c) => a + c.score * c.weight, 0));
 
@@ -276,27 +327,39 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
   if (absentReq.length)
     issues.push({
       id: "missing-required",
-      problem: `${absentReq.length} requisito(s) da vaga não aparecem: ${absentReq.slice(0, 4).map((k) => k.term).join(", ")}.`,
+      problem: `${absentReq.length} requisito(s) da vaga não aparecem: ${absentReq
+        .slice(0, 4)
+        .map((k) => k.term)
+        .join(", ")}.`,
       impact: "Alto",
-      recommendation: "Se você tem essa experiência, descreva-a com o mesmo termo da vaga. Se não tem, trate como skill a desenvolver — não adicione.",
+      recommendation:
+        "Se você tem essa experiência, descreva-a com o mesmo termo da vaga. Se não tem, trate como skill a desenvolver — não adicione.",
       action: "keywords",
     });
   const partial = keywords.filter((k) => k.status === "partial");
   if (partial.length)
     issues.push({
       id: "partial-keywords",
-      problem: `${partial.length} palavra(s)-chave aparecem só parcialmente (ex.: ${partial.slice(0, 3).map((k) => k.term).join(", ")}).`,
+      problem: `${partial.length} palavra(s)-chave aparecem só parcialmente (ex.: ${partial
+        .slice(0, 3)
+        .map((k) => k.term)
+        .join(", ")}).`,
       impact: "Médio",
-      recommendation: "Use o termo exato da vaga onde ele já corresponde à sua experiência — ATS fazem correspondência literal.",
+      recommendation:
+        "Use o termo exato da vaga onde ele já corresponde à sua experiência — ATS fazem correspondência literal.",
       action: "keywords",
     });
   const weakExp = content.experiences.filter((e) => e.bullets.length < 2);
   if (weakExp.length)
     issues.push({
       id: "weak-experience",
-      problem: `${weakExp.length} experiência(s) com pouca descrição (${weakExp.slice(0, 2).map((e) => e.role).join(", ")}).`,
+      problem: `${weakExp.length} experiência(s) com pouca descrição (${weakExp
+        .slice(0, 2)
+        .map((e) => e.role)
+        .join(", ")}).`,
       impact: "Alto",
-      recommendation: "Descreva pelo menos 2 a 4 entregas reais por experiência, começando com verbo de ação.",
+      recommendation:
+        "Descreva pelo menos 2 a 4 entregas reais por experiência, começando com verbo de ação.",
       action: "experience",
     });
   if (bullets > 0 && quantified / bullets < 0.3)
@@ -304,19 +367,21 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
       id: "no-numbers",
       problem: "Poucos resultados quantificados nas experiências.",
       impact: "Médio",
-      recommendation: "Inclua números reais que você conhece: volumes, prazos, %, valores, tamanho de equipe.",
+      recommendation:
+        "Inclua números reais que você conhece: volumes, prazos, %, valores, tamanho de equipe.",
       action: "experience",
     });
   const firstExp = content.experiences[0];
   const relevantIdx = content.experiences.findIndex((e) =>
-    tokens(job.title).some((t) => norm(e.role).includes(t)),
+    tokens(job.title).some((t) => termInText(t, norm(e.role))),
   );
   if (firstExp && relevantIdx > 0)
     issues.push({
       id: "misplaced",
       problem: "Sua experiência mais aderente à vaga não está no topo da lista.",
       impact: "Médio",
-      recommendation: "A versão personalizada reordena as experiências para destacar a mais relevante primeiro.",
+      recommendation:
+        "A versão personalizada reordena as experiências para destacar a mais relevante primeiro.",
       action: "optimize",
     });
   if (content.summary.length < 80)
@@ -324,7 +389,8 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
       id: "summary",
       problem: "Resumo profissional ausente ou muito curto.",
       impact: "Médio",
-      recommendation: "Escreva 2 a 3 frases com cargo-alvo, anos de experiência e principais competências reais.",
+      recommendation:
+        "Escreva 2 a 3 frases com cargo-alvo, anos de experiência e principais competências reais.",
       action: "optimize",
     });
   if (!content.contact)
@@ -332,7 +398,8 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
       id: "contact",
       problem: "Informações de contato ausentes.",
       impact: "Alto",
-      recommendation: "Inclua e-mail, telefone e cidade no topo — alguns ATS descartam currículos sem contato.",
+      recommendation:
+        "Inclua e-mail, telefone e cidade no topo — alguns ATS descartam currículos sem contato.",
       action: "optimize",
     });
   if (longBullets)
@@ -352,7 +419,10 @@ export function analyzeAtsAdvanced(content: ResumeContent, job: Job): AdvancedAn
       action: "keywords",
     });
 
-  const suggestedSkills = hard.filter((k) => k.status === "absent").map((k) => k.term).slice(0, 8);
+  const suggestedSkills = hard
+    .filter((k) => k.status === "absent")
+    .map((k) => k.term)
+    .slice(0, 8);
 
   return {
     total,
@@ -391,7 +461,11 @@ function polishBullet(b: string): string {
 export function buildOptimizations(content: ResumeContent, job: Job): Optimization[] {
   const list: Optimization[] = [];
   const keywords = extractKeywords(job).map(norm);
-  const owned = content.skills.filter((s) => keywords.some((k) => k.includes(norm(s)) || norm(s).includes(k)));
+  const owned = content.skills.filter((s) =>
+    keywords.some(
+      (k) => matchTerm(s, k).status === "present" || matchTerm(k, s).status === "present",
+    ),
+  );
 
   if (!content.headline && content.experiences[0]) {
     list.push({
@@ -406,7 +480,9 @@ export function buildOptimizations(content: ResumeContent, job: Job): Optimizati
   }
 
   if (owned.length) {
-    const missingInSummary = owned.filter((s) => !norm(content.summary).includes(norm(s))).slice(0, 4);
+    const missingInSummary = owned
+      .filter((s) => matchTerm(s, content.summary).status !== "present")
+      .slice(0, 4);
     if (missingInSummary.length) {
       const base = content.summary.trim();
       const suggested = `${base ? `${base.replace(/\.?$/, ".")} ` : ""}Competências alinhadas à vaga: ${missingInSummary.join(", ")}.`;
@@ -454,18 +530,30 @@ export function buildOptimizations(content: ResumeContent, job: Job): Optimizati
   return list;
 }
 
-export function applyOptimization(content: ResumeContent, opt: Optimization, value?: string): ResumeContent {
+export function applyOptimization(
+  content: ResumeContent,
+  opt: Optimization,
+  value?: string,
+): ResumeContent {
   const v = value ?? opt.suggested;
   if (opt.target === "summary") return { ...content, summary: v };
   if (opt.target === "headline") return { ...content, headline: v };
   if (opt.target === "skills")
-    return { ...content, skills: v.split(",").map((s) => s.trim()).filter(Boolean) };
+    return {
+      ...content,
+      skills: v
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
   if (opt.target.startsWith("bullet:")) {
     const [, expId, idx] = opt.target.split(":");
     return {
       ...content,
       experiences: content.experiences.map((e) =>
-        e.id === expId ? { ...e, bullets: e.bullets.map((b, i) => (i === Number(idx) ? v : b)) } : e,
+        e.id === expId
+          ? { ...e, bullets: e.bullets.map((b, i) => (i === Number(idx) ? v : b)) }
+          : e,
       ),
     };
   }
@@ -478,7 +566,10 @@ export function prioritizeForJob(content: ResumeContent, job: Job): ResumeConten
   const titleTokens = tokens(job.title);
   const rel = (e: ResumeContent["experiences"][number]) => {
     const t = norm(`${e.role} ${e.bullets.join(" ")}`);
-    return kws.filter((k) => t.includes(k)).length + titleTokens.filter((k) => norm(e.role).includes(k)).length * 2;
+    return (
+      kws.filter((k) => matchTerm(k, t).status !== "absent").length +
+      titleTokens.filter((k) => termInText(k, norm(e.role))).length * 2
+    );
   };
   return { ...content, experiences: [...content.experiences].sort((a, b) => rel(b) - rel(a)) };
 }
@@ -487,7 +578,10 @@ export const MODE_INFO: Record<ResumeMode, { label: string; description: string 
   ats: { label: "ATS Optimized", description: "Prioriza compatibilidade com sistemas ATS." },
   recruiter: { label: "Recruiter", description: "Prioriza leitura humana e apresentação." },
   minimal: { label: "Minimal", description: "Versão profissional e objetiva." },
-  international: { label: "International", description: "Versão em inglês para o mercado internacional." },
+  international: {
+    label: "International",
+    description: "Versão em inglês para o mercado internacional.",
+  },
 };
 
 export function applyMode(content: ResumeContent, mode: ResumeMode): ResumeContent {
@@ -513,7 +607,10 @@ export function applyMode(content: ResumeContent, mode: ResumeMode): ResumeConte
 
 /** Converte texto colado de currículo em estrutura mínima analisável. */
 export function contentFromText(text: string): ResumeContent {
-  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const lines = text
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean);
   return {
     fullName: lines[0] ?? "Currículo colado",
     headline: lines[1] ?? "",
@@ -523,7 +620,9 @@ export function contentFromText(text: string): ResumeContent {
     experiences: [
       { id: "pasted", company: "", role: "Conteúdo colado", period: "", bullets: lines.slice(2) },
     ],
-    education: lines.filter((l) => /gradua|bacharel|t[eé]cnico|universidade|faculdade|mba/i.test(l)).map((l, i) => ({ id: `e${i}`, line: l })),
+    education: lines
+      .filter((l) => /gradua|bacharel|t[eé]cnico|universidade|faculdade|mba/i.test(l))
+      .map((l, i) => ({ id: `e${i}`, line: l })),
     certifications: [],
     languages: [],
     additional: "",

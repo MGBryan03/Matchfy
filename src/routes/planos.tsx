@@ -17,10 +17,14 @@ export const Route = createFileRoute("/planos")({
       { title: "Planos — Matchfy, sua IA de carreira" },
       {
         name: "description",
-        content: "Compare os planos Free, Premium e Pro do Matchfy e tenha uma IA trabalhando pela sua carreira.",
+        content:
+          "Compare os planos Free, Premium e Pro do Matchfy e tenha uma IA trabalhando pela sua carreira.",
       },
       { property: "og:title", content: "Planos — Matchfy" },
-      { property: "og:description", content: "Free, Premium e Pro: escolha a experiência ideal para sua carreira." },
+      {
+        property: "og:description",
+        content: "Free, Premium e Pro: escolha a experiência ideal para sua carreira.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -70,9 +74,8 @@ function PlanosPage() {
             Tenha uma IA trabalhando pela sua carreira.
           </h1>
           <p className="mt-4 text-muted-foreground sm:text-lg">
-            Analise vagas, descubra suas chances reais, adapte seu currículo automaticamente,
-            treine entrevistas e descubra exatamente o que falta para conquistar sua próxima
-            oportunidade.
+            Analise vagas, descubra suas chances reais, adapte seu currículo automaticamente, treine
+            entrevistas e descubra exatamente o que falta para conquistar sua próxima oportunidade.
           </p>
           <Tabs
             value={cycle}
@@ -119,13 +122,22 @@ function PlanosPage() {
                 )}
                 <CardHeader>
                   <CardTitle className="text-xl">{plan.name}</CardTitle>
-                  <p className={cn("text-sm", code === "pro" ? "opacity-70" : "text-muted-foreground")}>
+                  <p
+                    className={cn(
+                      "text-sm",
+                      code === "pro" ? "opacity-70" : "text-muted-foreground",
+                    )}
+                  >
                     {plan.tagline}
                   </p>
                   <div className="pt-4">
-                    <span className="text-4xl font-bold">{price ? formatBRL(price) : "Grátis"}</span>
+                    <span className="text-4xl font-bold">
+                      {price ? formatBRL(price) : "Grátis"}
+                    </span>
                     {price > 0 && (
-                      <span className="text-sm opacity-70">/{cycle === "monthly" ? "mês" : "ano"}</span>
+                      <span className="text-sm opacity-70">
+                        /{cycle === "monthly" ? "mês" : "ano"}
+                      </span>
                     )}
                   </div>
                   {cycle === "yearly" && price > 0 && (
@@ -169,9 +181,9 @@ function PlanosPage() {
           })}
         </div>
         <p className="mt-8 text-center text-xs text-muted-foreground">
-          Política de uso justo (Pro): o uso ilimitado do plano Pro conta com proteções operacionais
-          automáticas contra abuso automatizado para manter a estabilidade do serviço. Pagamentos
-          recorrentes via Stripe serão habilitados assim que o ambiente comercial for ativado.
+          Todos os planos têm limites mensais finitos, exibidos em cada card. Pagamentos online
+          estão desativados neste momento: nenhum plano pago é cobrado ou liberado sem confirmação
+          de pagamento ou concessão administrativa auditada.
         </p>
       </main>
     </div>
